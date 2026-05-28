@@ -1,0 +1,87 @@
+/* ==========================================================================
+ * EchoMuse 设计 Token —— 苹果级极简 + 深色科技 + 蓝紫渐变
+ * ========================================================================== */
+
+/* —— 色彩 —— */
+$em-bg-0:        #060611;   // 最深背景
+$em-bg-1:        #0A0A14;   // 主背景
+$em-bg-2:        #11121F;   // 卡片底
+$em-bg-3:        #1A1B2E;   // 浮层
+
+$em-fg-1:        #F4F4FF;   // 主文字
+$em-fg-2:        #B6B7CC;   // 次文字
+$em-fg-3:        #7A7A92;   // 辅助文字
+$em-fg-4:        #4D4E66;   // 占位
+
+$em-line:        rgba(255,255,255,0.08);
+$em-line-strong: rgba(255,255,255,0.16);
+
+$em-accent-blue:   #5B7CFF;
+$em-accent-purple: #A78BFA;
+$em-accent-pink:   #F472B6;
+$em-accent-cyan:   #38BDF8;
+$em-accent-mint:   #34D399;
+
+$em-success: #34D399;
+$em-warning: #FBBF24;
+$em-danger:  #F87171;
+
+/* —— 渐变 —— */
+$em-grad-primary:  linear-gradient(135deg, #5B7CFF 0%, #A78BFA 50%, #F472B6 100%);
+$em-grad-soft:     linear-gradient(135deg, rgba(91,124,255,0.18), rgba(167,139,250,0.18));
+$em-grad-aurora:   linear-gradient(135deg, #38BDF8 0%, #5B7CFF 35%, #A78BFA 70%, #F472B6 100%);
+$em-grad-card:     linear-gradient(160deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%);
+$em-grad-border:   linear-gradient(135deg, rgba(91,124,255,0.5), rgba(167,139,250,0.5), rgba(244,114,182,0.5));
+
+/* —— 阴影 —— */
+$em-shadow-glow-blue:   0 0 40rpx rgba(91,124,255,0.45);
+$em-shadow-glow-purple: 0 0 50rpx rgba(167,139,250,0.45);
+$em-shadow-card:        0 8rpx 40rpx rgba(0,0,0,0.45);
+$em-shadow-elevated:    0 16rpx 64rpx rgba(0,0,0,0.55);
+
+/* —— 圆角 —— */
+$em-r-xs: 8rpx;
+$em-r-sm: 12rpx;
+$em-r-md: 20rpx;
+$em-r-lg: 28rpx;
+$em-r-xl: 40rpx;
+$em-r-pill: 9999rpx;
+
+/* —— 间距 —— */
+$em-sp-1: 8rpx;
+$em-sp-2: 16rpx;
+$em-sp-3: 24rpx;
+$em-sp-4: 32rpx;
+$em-sp-5: 48rpx;
+$em-sp-6: 64rpx;
+$em-sp-7: 96rpx;
+
+/* —— 字号（Android 移动端优化：适当放大） —— */
+$em-fs-display: 60rpx;
+$em-fs-h1: 44rpx;
+$em-fs-h2: 34rpx;
+$em-fs-h3: 30rpx;
+$em-fs-body: 28rpx;
+$em-fs-sm: 24rpx;
+$em-fs-xs: 20rpx;
+
+/* —— 最小点击区域（Android 可达性标准 48dp） —— */
+$em-tap-min: 88rpx;
+
+/* —— 动效 —— */
+$em-ease:        cubic-bezier(0.22, 1, 0.36, 1);
+$em-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+$em-dur-fast:    150ms;
+$em-dur-base:    280ms;
+$em-dur-slow:    500ms;
+
+/* uView-plus 主题覆写 */
+$u-primary:       #5B7CFF;
+$u-warning:       #FBBF24;
+$u-success:       #34D399;
+$u-error:         #F87171;
+$u-info:          #A78BFA;
+$u-main-color:    #F4F4FF;
+$u-content-color: #B6B7CC;
+$u-tips-color:    #7A7A92;
+$u-light-color:   #4D4E66;

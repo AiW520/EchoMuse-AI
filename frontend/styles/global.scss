@@ -1,0 +1,281 @@
+@import './variables.scss';
+
+/* ==========================================================================
+ * 全局基础样式 —— 安卓移动端深度适配
+ * ========================================================================== */
+
+/*
+ * 页面基础
+ */
+page {
+  background: $em-bg-1;
+  color: $em-fg-1;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue',
+    'Segoe UI', Roboto, 'Hiragino Sans GB', sans-serif;
+  font-size: $em-fs-body;
+  letter-spacing: 0.15rpx;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Android 防止 WebView 弹性滚动白底 */
+  overscroll-behavior: none;
+}
+
+/*
+ * 安全区 —— 刘海屏 / 全面屏 / 底部导航栏
+ */
+.em-safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 44rpx);
+}
+.em-safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32rpx);
+}
+/* 底部固定元素专用（含 safe + margin） */
+.em-safe-bottom-fixed {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16rpx);
+}
+
+/*
+ * 毛玻璃容器
+ */
+.em-glass {
+  position: relative;
+  background: $em-grad-card;
+  border: 1rpx solid $em-line;
+  border-radius: $em-r-lg;
+  /* Android WebView backdrop-filter 兼容回退：用半透明替代 */
+  background: rgba(15,15,30,0.85);
+  -webkit-backdrop-filter: blur(28rpx);
+  box-shadow: $em-shadow-card;
+  overflow: hidden;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+.em-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1rpx;
+  background: $em-grad-border;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/*
+ * 渐变文字
+ */
+.em-grad-text {
+  background: $em-grad-aurora;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/*
+ * 按钮
+ */
+.em-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $em-sp-2;
+  min-height: $em-tap-min;
+  padding: 22rpx 44rpx;
+  border-radius: $em-r-pill;
+  font-size: $em-fs-body;
+  font-weight: 600;
+  color: $em-fg-1;
+  background: $em-grad-primary;
+  box-shadow: $em-shadow-glow-blue;
+  transition: transform $em-dur-fast $em-ease, box-shadow $em-dur-base $em-ease;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+.em-btn:active {
+  transform: scale(0.96);
+  box-shadow: 0 0 24rpx rgba(91,124,255,0.4);
+}
+
+.em-btn-ghost {
+  background: rgba(255,255,255,0.05);
+  color: $em-fg-1;
+  border: 1rpx solid $em-line-strong;
+  box-shadow: none;
+  backdrop-filter: blur(20rpx);
+}
+
+/*
+ * 排版工具类
+ */
+.em-h1 { font-size: $em-fs-h1; font-weight: 700; line-height: 1.25; }
+.em-h2 { font-size: $em-fs-h2; font-weight: 700; line-height: 1.3; }
+.em-h3 { font-size: $em-fs-h3; font-weight: 600; line-height: 1.35; }
+.em-body { font-size: $em-fs-body; line-height: 1.6; color: $em-fg-2; }
+.em-sm { font-size: $em-fs-sm; color: $em-fg-3; }
+
+.em-divider {
+  height: 1rpx;
+  background: $em-line;
+  margin: $em-sp-3 0;
+}
+
+/*
+ * 辉光环境光 —— GPU 加速
+ */
+.em-aurora {
+  position: fixed;
+  inset: -200rpx;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(closest-side at 22% 18%, rgba(91,124,255,0.35), transparent 60%),
+    radial-gradient(closest-side at 80% 22%, rgba(167,139,250,0.30), transparent 60%),
+    radial-gradient(closest-side at 50% 110%, rgba(244,114,182,0.22), transparent 60%);
+  filter: blur(80rpx);
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  will-change: transform;
+  animation: emAuroraFloat 18s ease-in-out infinite alternate;
+}
+
+@keyframes emAuroraFloat {
+  0%   { transform: translate3d(0,0,0) scale(1);    opacity: 0.85; }
+  50%  { transform: translate3d(-30rpx,40rpx,0) scale(1.08); opacity: 1; }
+  100% { transform: translate3d(40rpx,-30rpx,0) scale(0.95); opacity: 0.8; }
+}
+
+/*
+ * AI 呼吸圆
+ */
+@keyframes emBreath {
+  0%, 100% { transform: scale3d(1,1,1);   opacity: 0.85; }
+  50%      { transform: scale3d(1.08,1.08,1); opacity: 1; }
+}
+.em-breath { animation: emBreath 3.6s $em-ease infinite; -webkit-transform: translateZ(0); }
+
+/*
+ * 渐变流动
+ */
+@keyframes emFlow {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.em-flow {
+  background-size: 200% 200%;
+  animation: emFlow 8s linear infinite;
+  -webkit-transform: translateZ(0);
+}
+
+/*
+ * 进入动画
+ */
+@keyframes emFadeUp {
+  from { opacity: 0; transform: translate3d(0, 30rpx, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.em-fade-up {
+  animation: emFadeUp $em-dur-slow $em-ease both;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+/*
+ * 滚动条隐藏
+ */
+::-webkit-scrollbar { width: 0; height: 0; }
+
+/* ==========================================================================
+ * 安卓移动端专项优化
+ * ========================================================================== */
+
+/*
+ * 触摸反馈
+ */
+.em-touch {
+  transition: transform $em-dur-fast $em-ease, opacity $em-dur-fast $em-ease;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+.em-touch:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+/*
+ * 可点击区域保障（最小 44×44dp ≈ 88rpx）
+ */
+.em-tappable {
+  min-height: $em-tap-min;
+  min-width: $em-tap-min;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/*
+ * 滚动容器优化（Android WebView 防止白底弹跳）
+ */
+.em-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  /* GPU 加速滚动 */
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+/*
+ * 列表项 —— 防止 Android 长按时弹出菜单
+ */
+.em-list-item {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/*
+ * 固定定位防抖（Android keyboard 弹出时 fixed 元素不会跳动）
+ */
+.em-fixed-bottom {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+/*
+ * 输入区域被键盘遮挡时的过渡动画
+ */
+.em-input-avoid {
+  transition: padding-bottom 0.25s $em-ease;
+}
+
+/*
+ * 图片懒加载占位
+ */
+.em-img-placeholder {
+  background: linear-gradient(135deg, $em-bg-2, $em-bg-3);
+  background-size: 200% 200%;
+  animation: emFlow 6s linear infinite;
+}
+
+/*
+ * 空状态
+ */
+.em-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $em-sp-3;
+  padding: $em-sp-7 $em-sp-4;
+  color: $em-fg-4;
+}

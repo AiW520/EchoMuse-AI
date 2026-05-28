@@ -1,0 +1,91 @@
+"""ASR 语音转写 WebSocket relay 端点。
+
+基于豆包流式语音识别API：
+  - 仅支持语音转写（ASR），不包含LLM和TTS
+  - PCM音频直传，低延迟实时转写
+
+协议：
+  前端 → relay:
+    - 文本 {"type":"start"}         — 开始会话
+    - 文本 {"type":"stop"}          — 用户说完（结束转写）
+    - 二进制                         — PCM 音频 (16kHz/mono/int16LE)
+
+  relay → 前端:
+    - 文本 {"type":"ready"}                  — 会话就绪
+    - 文本 {"type":"asr","text":"...","final":bool} — ASR 文本
+    - 文本 {"type":"error","message":"..."}  — 错误
+    - 文本 {"type":"disconnected"}           — 连接已关闭
+"""
+
+import asyncio
+import json
+import logging
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.services.doubao_asr import DoubaoASRClient
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+@router.websocket("/ws/asr")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+
+    asr_client = DoubaoASRClient()
+    asr_client.set_callbacks(
+        on_asr=lambda text, final: send_asr(websocket, text, final),
+        on_error=lambda e: send_error(websocket, str(e)),
+    )
+
+    async def send_asr(ws: WebSocket, text: str, final: bool):
+        try:
+            await ws.send_text(json.dumps({
+                "type": "asr",
+                "text": text,
+                "final": final,
+            }))
+        except Exception as e:
+            logger.error("发送ASR失败: %s", e)
+
+    async def send_error(ws: WebSocket, message: str):
+        try:
+            await ws.send_text(json.dumps({
+                "type": "error",
+                "message": message,
+            }))
+        except Exception as e:
+            logger.error("发送错误失败: %s", e)
+
+    try:
+        while True:
+            data = await websocket.receive()
+
+            if "text" in data:
+                msg = json.loads(data["text"])
+                msg_type = msg.get("type")
+
+                if msg_type == "start":
+                    await asr_client.connect()
+                    await asr_client.start_session()
+                    await websocket.send_text(json.dumps({"type": "ready"}))
+
+                elif msg_type == "stop":
+                    await asr_client.end_session()
+
+                elif msg_type == "close":
+                    await asr_client.close()
+                    await websocket.send_text(json.dumps({"type": "disconnected"}))
+
+            elif "bytes" in data:
+                await asr_client.send_audio(data["bytes"])
+
+    except WebSocketDisconnect:
+        logger.info("ASR WebSocket 断开")
+    except Exception as e:
+        logger.error("ASR WebSocket 错误: %s", e)
+        await send_error(websocket, str(e))
+    finally:
+        await asr_client.close()

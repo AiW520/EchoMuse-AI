@@ -1,0 +1,150 @@
+{
+  "easycom": {
+    "autoscan": true
+  },
+  "pages": [
+    {
+      "path": "pages/home/index",
+      "style": {
+        "navigationBarTitleText": "EchoMuse AI",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "scrollIndicator": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
+      "path": "pages/record/index",
+      "style": {
+        "navigationBarTitleText": "AI 语音输入",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
+      "path": "pages/transcript/index",
+      "style": {
+        "navigationBarTitleText": "实时转写",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/analysis/index",
+      "style": {
+        "navigationBarTitleText": "AI 思维分析",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/generate/index",
+      "style": {
+        "navigationBarTitleText": "AI 内容生成",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/image/index",
+      "style": {
+        "navigationBarTitleText": "AI 图像生成",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/history/index",
+      "style": {
+        "navigationBarTitleText": "历史项目",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/settings/index",
+      "style": {
+        "navigationBarTitleText": "设置",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/workspace/index",
+      "style": {
+        "navigationBarTitleText": "AI 工作台",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
+      "path": "pages/nova/index",
+      "style": {
+        "navigationBarTitleText": "NOVA",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "EchoMuse AI",
+    "navigationBarBackgroundColor": "#0A0A14",
+    "backgroundColor": "#0A0A14",
+    "app-plus": {
+      "background": "#0A0A14",
+      "titleNView": false,
+      "popGesture": "none",
+      "bounce": "none",
+      "scrollIndicator": "none",
+      "softinputMode": "adjustResize",
+      "webview": {
+        "minUserAgent": "Android",
+        "renderer": "auto"
+      }
+    }
+  }
+}

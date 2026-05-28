@@ -1,0 +1,11 @@
+{
+    "version" : "1.0",
+    "configurations" : [
+        {
+            "customPlaygroundType" : "device",
+            "localRepoPath" : "D:/Develop/EchoMuseAI/frontend",
+            "playground" : "standard",
+            "type" : "uni-app:app-android"
+        }
+    ]
+}

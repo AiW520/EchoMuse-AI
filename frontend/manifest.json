@@ -1,0 +1,83 @@
+{
+    "name": "EchoMuse AI",
+    "appid": "__UNI__ECHOMUSE",
+    "description": "语音驱动的 AI 创作与思维协作平台",
+    "versionName": "0.1.0",
+    "versionCode": "100",
+    "transformPx": false,
+    "app-plus": {
+        "usingComponents": true,
+        "nvueStyleCompiler": "uni-app",
+        "compilerVersion": 3,
+        "splashscreen": {
+            "alwaysShowBeforeRender": true,
+            "waiting": true,
+            "autoclose": true,
+            "delay": 0
+        },
+        "modules": {
+            "Record": {},
+            "Bluetooth": {}
+        },
+        "distribute": {
+            "android": {
+                "permissions": [
+                    "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\"/>",
+                    "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.BLUETOOTH\"/>",
+                    "<uses-permission android:name=\"android.permission.BLUETOOTH_ADMIN\"/>",
+                    "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\"/>",
+                    "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
+                    "<uses-permission android:name=\"android.permission.VIBRATE\"/>"
+                ],
+                "minSdkVersion": 24,
+                "targetSdkVersion": 33,
+                "abiFilters": ["armeabi-v7a", "arm64-v8a"],
+                "permissionExternalStorage": {
+                    "request": "none",
+                    "prompt": "录音文件需要存储权限"
+                },
+                "permissionPhoneState": {
+                    "request": "none"
+                }
+            },
+            "ios": {
+                "privacyDescription": {
+                    "NSMicrophoneUsageDescription": "需要使用麦克风进行语音输入与转写",
+                    "NSBluetoothAlwaysUsageDescription": "用于通过蓝牙耳机进行语音录入",
+                    "NSPhotoLibraryAddUsageDescription": "保存生成的图片到相册"
+                },
+                "UIBackgroundModes": ["audio"],
+                "idfa": false
+            },
+            "sdkConfigs": {}
+        },
+        "darkmode": true,
+        "safearea": {
+            "background": "#0A0A14",
+            "bottom": {
+                "offset": "auto"
+            }
+        }
+    },
+    "h5": {
+        "title": "EchoMuse AI",
+        "router": {
+            "mode": "hash"
+        },
+        "devServer": {
+            "port": 5173,
+            "https": false,
+            "host": "0.0.0.0",
+            "disableHostCheck": true
+        }
+    },
+    "vueVersion": "3"
+}

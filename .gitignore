@@ -1,0 +1,14 @@
+# 仅前端 / 仅后端 各自的 .gitignore 见对应子目录
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.env
+echomuse.db
+uploads/
+unpackage/
+logs/
+.DS_Store
+.idea/
+.vscode/

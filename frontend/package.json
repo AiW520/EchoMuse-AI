@@ -1,0 +1,39 @@
+{
+  "name": "echomuse-ai",
+  "version": "0.1.0",
+  "description": "EchoMuse AI - 语音驱动的 AI 创作与思维协作平台",
+  "scripts": {
+    "dev:h5": "cross-env UNI_INPUT_DIR=. uni",
+    "dev:app-android": "cross-env UNI_INPUT_DIR=. uni -p app-android",
+    "build:h5": "cross-env UNI_INPUT_DIR=. uni build",
+    "build:app-android": "cross-env UNI_INPUT_DIR=. uni build -p app-android",
+    "type-check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-app-harmony": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-components": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-h5": "3.0.0-alpha-1000920260525733",
+    "pinia": "2.0.36",
+    "vue": "3.4.21",
+    "vue-i18n": "9.1.9"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-automator": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-cli-shared": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-stacktracey": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-1000920260525733",
+    "@types/node": "^20.11.30",
+    "cross-env": "^7.0.3",
+    "sass": "^1.77.0",
+    "typescript": "^5.4.5",
+    "vite": "^5.4.0",
+    "vue-tsc": "^2.0.13"
+  },
+  "overrides": {
+    "@vitejs/plugin-vue": "5.2.4",
+    "@vitejs/plugin-vue-jsx": "4.1.2"
+  }
+}
