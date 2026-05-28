@@ -5,9 +5,8 @@
 3. DeepSeek LLM 模拟转写（有 LLM_API_KEY 但无 Whisper 时，结果标注为模拟）
 4. 本地 mock（都没配时的兜底，结果标注为占位）
 """
-import hashlib
 import mimetypes
-import os
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -24,6 +23,49 @@ from app.services.doubao_asr_client import (
 )
 
 logger = get_logger(__name__)
+
+# 尝试导入 ffmpeg
+FFMPEG_PATH = None
+try:
+    import imageio_ffmpeg
+    FFMPEG_PATH = str(imageio_ffmpeg.get_ffmpeg_exe())
+    logger.info("FFmpeg 已找到: %s", FFMPEG_PATH)
+except ImportError:
+    logger.warning("imageio-ffmpeg 未安装，WebM 等格式可能无法处理")
+
+
+def convert_audio_to_wav(input_path: str, output_path: str) -> bool:
+    """使用 ffmpeg 将音频转换为 16kHz 16-bit 单声道 WAV。"""
+    if not FFMPEG_PATH:
+        logger.error("FFmpeg 不可用")
+        return False
+    
+    try:
+        # 使用 ffmpeg 直接转换，不需要 ffprobe
+        cmd = [
+            FFMPEG_PATH,
+            '-i', input_path,
+            '-f', 'wav',
+            '-ar', '16000',
+            '-ac', '1',
+            '-sample_fmt', 's16',
+            '-y',  # 覆盖输出文件
+            output_path
+        ]
+        
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        
+        if result.returncode != 0:
+            logger.error("FFmpeg 转换失败: %s", result.stderr)
+            return False
+        
+        logger.info("FFmpeg 转换成功: %s -> %s", input_path, output_path)
+        return True
+        
+    except Exception as e:
+        logger.error("音频转换异常: %s", e)
+        return False
+
 
 # ─────────────────────── 常量 ───────────────────────
 
@@ -79,68 +121,85 @@ async def doubao_asr_transcribe(file_path: str, file_size: int) -> Optional[Dict
 
     logger.info("调用豆包 ASR | file=%s size=%d", Path(file_path).name, file_size)
 
+    # 转换非标准音频格式为 WAV (仅针对豆包 ASR)
+    audio_path = file_path
+    converted_file = None
+    file_ext = Path(file_path).suffix.lower()
+    
+    # 需要转换的格式（豆包 ASR 需要 PCM/WAV）
+    if file_ext in ['.webm', '.ogg', '.mp3', '.m4a', '.aac', '.flac', '.wma']:
+        if FFMPEG_PATH:
+            logger.info("检测到非标准音频格式 %s，正在转换为 WAV", file_ext)
+            converted_file = file_path + '.converted.wav'
+            success = convert_audio_to_wav(file_path, converted_file)
+            if success:
+                audio_path = converted_file
+                logger.info("音频转换完成: %s -> %s", file_path, audio_path)
+            else:
+                logger.error("音频格式转换失败，继续使用原始文件（可能导致识别失败）")
+        else:
+            logger.warning("FFmpeg 不可用，跳过转换（可能影响识别效果）")
+
     try:
-        # 检测 WAV 文件以获取正确的采样率等信息
-        import wave
-        sample_rate = 16000
-        bits_per_sample = 16
-        channels = 1
-
-        is_wav = file_path.lower().endswith(".wav")
-        if is_wav:
-            try:
-                with wave.open(file_path, "rb") as wav_file:
-                    sample_rate = wav_file.getframerate()
-                    bits_per_sample = wav_file.getsampwidth() * 8
-                    channels = wav_file.getnchannels()
-            except Exception as e:
-                logger.warning(f"读取 WAV 头失败，使用默认值: {e}")
-
         # 构建配置
+        # 注意：transcribe_file 内部会剥离 WAV 头并发送原始 PCM，
+        # 所以 format 必须始终为 "pcm"，否则服务端会尝试按 WAV 格式解析导致失败。
         config = FullClientRequest(
             audio=AudioConfig(
-                format="wav" if is_wav else "pcm",
-                rate=sample_rate,
-                bits=bits_per_sample,
-                channel=channels,
+                format="pcm",
+                rate=16000,
+                bits=16,
+                channel=1,
             )
         )
 
         # 调用豆包 ASR
-        result = await transcribe_file(
-            file_path,
-            config=config,
-            sample_rate=sample_rate,
-            bits_per_sample=bits_per_sample,
-            channels=channels,
-        )
+        result = await transcribe_file(audio_path, config=config)
 
         now = int(time.time() * 1000)
         segments = []
 
         if result.utterances:
             for utter in result.utterances:
-                segments.append({
-                    'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-                    'start': (utter.start_time or 0) / 1000.0,
-                    'end': (utter.end_time or 0) / 1000.0,
-                    'text': utter.text.strip(),
-                    'confidence': 0.95,
-                })
-        else:
-            text = result.text.strip()
-            if text:
-                segments.append({
-                    'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-                    'start': 0.0,
-                    'end': max(1.0, len(text) * 0.15),
-                    'text': text,
-                    'confidence': 0.95,
-                })
+                # 支持字典和对象两种格式
+                if isinstance(utter, dict):
+                    start = (utter.get('start_time') or utter.get('start') or 0)
+                    end = (utter.get('end_time') or utter.get('end') or 0)
+                    text = (utter.get('text') or '').strip()
+                else:
+                    start = (getattr(utter, 'start_time', None) or getattr(utter, 'start', None) or 0)
+                    end = (getattr(utter, 'end_time', None) or getattr(utter, 'end', None) or 0)
+                    text = (getattr(utter, 'text', '') or '').strip()
+                
+                if text:
+                    segments.append({
+                        'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                        'start': start / 1000.0,
+                        'end': end / 1000.0,
+                        'text': text,
+                        'confidence': 0.95,
+                    })
+        
+        # 获取最终文本（支持字典和对象格式）
+        final_text = ''
+        if hasattr(result, 'text'):
+            final_text = result.text.strip()
+        elif isinstance(result, dict):
+            final_text = (result.get('text') or '').strip()
+        
+        # 如果没有从 utterances 获取到内容，使用最终文本
+        if not segments and final_text:
+            segments.append({
+                'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                'start': 0.0,
+                'end': max(1.0, len(final_text) * 0.15),
+                'text': final_text,
+                'confidence': 0.95,
+            })
 
         result_dict = {
             'segments': segments,
-            'text': result.text.strip(),
+            'text': final_text,
             'source': 'doubao_asr',
             'model': 'doubao_asr_2.0',
             'file_size': file_size,
@@ -162,64 +221,64 @@ async def doubao_asr_transcribe(file_path: str, file_size: int) -> Optional[Dict
 
 async def whisper_transcribe(file_path: str, file_size: int) -> Optional[Dict[str, Any]]:
     """调用 OpenAI 兼容的 Whisper 端点做真正的语音识别。"""
-    if not settings.WHISPER_BASE_URL or not settings.WHISPER_API_KEY:
+    if not settings.WHISPER_API_KEY or not settings.WHISPER_BASE_URL:
         logger.debug("Whisper 未配置，跳过")
         return None
 
-    url = f'{settings.WHISPER_BASE_URL.rstrip("/")}/v1/audio/transcriptions'
-    headers = {'Authorization': f'Bearer {settings.WHISPER_API_KEY}'}
-    mime = _guess_mime(file_path)
-    filename = Path(file_path).name
-
-    logger.info("调用 Whisper ASR | file=%s size=%d mime=%s model=%s", filename, file_size, mime, settings.WHISPER_MODEL)
+    logger.info("Whisper 转写 | file=%s size=%d", Path(file_path).name, file_size)
 
     try:
-        async with httpx.AsyncClient(timeout=120.0) as cli:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             with open(file_path, 'rb') as f:
-                files = {'file': (filename, f, mime)}
+                files = {'file': (Path(file_path).name, f, _guess_mime(file_path))}
                 data = {
                     'model': settings.WHISPER_MODEL,
-                    'language': 'zh',
                     'response_format': 'verbose_json',
+                    'timestamp_granularities[]': 'word',
                 }
-                r = await cli.post(url, headers=headers, files=files, data=data)
-                r.raise_for_status()
-                body = r.json()
+                headers = {}
+                if settings.WHISPER_API_KEY:
+                    headers['Authorization'] = f'Bearer {settings.WHISPER_API_KEY}'
 
-        text = body.get('text', '')
-        segments_raw = body.get('segments', [])
-        now = int(time.time() * 1000)
+                resp = await client.post(
+                    f'{settings.WHISPER_BASE_URL.rstrip("/")}/v1/audio/transcriptions',
+                    files=files,
+                    data=data,
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                result = resp.json()
 
-        if segments_raw:
-            segments = [{
-                'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-                'start': s.get('start', 0),
-                'end': s.get('end', 0),
-                'text': s.get('text', '').strip(),
-                'confidence': round(s.get('confidence', 0.85) or 0.85, 4),
-            } for s in segments_raw if s.get('text', '').strip()]
-        else:
-            segments = [{
-                'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-                'start': 0.0,
-                'end': max(1.0, len(text) * 0.15),
-                'text': text.strip(),
-                'confidence': 0.85,
-            }] if text.strip() else []
+            now = int(time.time() * 1000)
+            segments = []
+            if 'segments' in result:
+                for seg in result['segments']:
+                    segments.append({
+                        'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                        'start': seg.get('start', 0),
+                        'end': seg.get('end', 0),
+                        'text': seg['text'].strip(),
+                        'confidence': seg.get('confidence', 0.95),
+                    })
+            else:
+                text = result.get('text', '').strip()
+                if text:
+                    segments.append({
+                        'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                        'start': 0.0,
+                        'end': 0.0,
+                        'text': text,
+                        'confidence': 0.95,
+                    })
 
-        result = {
-            'segments': segments,
-            'text': text.strip(),
-            'source': 'whisper',
-            'model': settings.WHISPER_MODEL,
-            'file_size': file_size,
-        }
-        logger.info(
-            "Whisper 转写成功 | segments=%d chars=%d",
-            len(segments),
-            len(text),
-        )
-        return result
+            logger.info("Whisper 转写成功 | segments=%d chars=%d", len(segments), len(result.get('text', '')))
+            return {
+                'segments': segments,
+                'text': result.get('text', '').strip(),
+                'source': 'whisper',
+                'model': settings.WHISPER_MODEL,
+                'file_size': file_size,
+            }
 
     except httpx.HTTPStatusError as e:
         logger.error("Whisper API HTTP 错误 | status=%d body=%s", e.response.status_code, e.response.text[:500])
@@ -269,32 +328,30 @@ async def llm_simulated_transcribe(file_path: str, file_size: int) -> Optional[D
     }
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as cli:
-            r = await cli.post(url, headers=headers, json=payload)
-            r.raise_for_status()
-            body = r.json()
-            text = body['choices'][0]['message']['content'].strip()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            text = data['choices'][0]['message']['content'].strip()
 
-        now = int(time.time() * 1000)
-        result = {
-            'segments': [{
+            now = int(time.time() * 1000)
+            segments = [{
                 'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
                 'start': 0.0,
-                'end': float(duration_est),
+                'end': duration_est * 1.0,
                 'text': text,
-                'confidence': 0.88,
-            }] if text else [],
-            'text': text,
-            'source': 'llm_simulated',
-            'model': settings.LLM_MODEL,
-            'file_size': file_size,
-        }
-        logger.info("LLM 模拟转写完成 | chars=%d", len(text))
-        return result
+                'confidence': 0.0,
+            }]
 
-    except httpx.HTTPStatusError as e:
-        logger.error("LLM 模拟转写 HTTP 错误 | status=%d", e.response.status_code)
-        return None
+            logger.info("LLM 模拟转写成功 | chars=%d", len(text))
+            return {
+                'segments': segments,
+                'text': text,
+                'source': 'llm_simulated',
+                'model': settings.LLM_MODEL,
+                'file_size': file_size,
+            }
+
     except Exception:
         logger.exception("LLM 模拟转写失败")
         return None
@@ -303,41 +360,25 @@ async def llm_simulated_transcribe(file_path: str, file_size: int) -> Optional[D
 # ─────────────────────── Mock 兜底 ───────────────────────
 
 _MOCK_LINES = [
-    '我有一个 AI 语音创作 APP 的想法，主打从一句话灵感到完整作品的全流程。',
-    '核心是结合黄鹂智声做降噪和实时转写，再用大模型分析、扩展用户的想法。',
-    '面向 AI 创作者、科技博主和大学生创新团队，覆盖通勤、户外、深夜灵感等场景。',
-    '希望能一键生成技术博客、小红书文案、视频口播稿，再加上 AI 封面海报。',
-    '产品要做出苹果级极简、深色科技、蓝紫渐变的高级未来感，而不是普通学生项目。',
-    '商业模式上以创作者订阅和 API 用量为主，配合高校团队版授权。',
-    '近期重点是流式转写和 AI 思维树，让灵感落地的速度成为最大杀手锏。',
+    '（语音识别服务暂不可用，请检查豆包 ASR 配置）',
 ]
 
 
 def mock_transcribe(file_path: str, file_size: int = 0) -> dict:
-    """本地占位转写 —— 确定性 mock 数据，结果标注 source='mock'。"""
-    seed = (Path(file_path).stem or 'echo') + str(file_size)
-    h = int(hashlib.md5(seed.encode()).hexdigest(), 16)
-    take = 1 + (h % 2)
-    start_idx = h % len(_MOCK_LINES)
-    segments = []
-    cursor = 0.0
+    """兜底转写 —— 仅返回提示文本，标注 source='mock'。"""
     now = int(time.time() * 1000)
-    for i in range(take):
-        text = _MOCK_LINES[(start_idx + i) % len(_MOCK_LINES)]
-        dur = 2.4 + (i * 0.6)
-        segments.append({
-            'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-            'start': round(cursor, 2),
-            'end': round(cursor + dur, 2),
-            'text': text,
-            'confidence': 0.92 + (i % 3) * 0.02,
-        })
-        cursor += dur
-    full = ''.join(s['text'] for s in segments)
-    logger.info("Mock 转写 | file=%s segments=%d", Path(file_path).name, len(segments))
+    text = _MOCK_LINES[0]
+    segments = [{
+        'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+        'start': 0.0,
+        'end': 1.0,
+        'text': text,
+        'confidence': 0.0,
+    }]
+    logger.info("Mock 占位 | file=%s", Path(file_path).name)
     return {
         'segments': segments,
-        'text': full,
+        'text': text,
         'source': 'mock',
         'model': 'mock',
         'file_size': file_size,
@@ -347,13 +388,12 @@ def mock_transcribe(file_path: str, file_size: int = 0) -> dict:
 # ─────────────────────── 统一入口 ───────────────────────
 
 async def transcribe(file_path: str, file_size: int = 0) -> dict:
-    """按优先级尝试：豆包 ASR → Whisper → DeepSeek 模拟 → Mock
+    """按优先级尝试：豆包 ASR → Whisper → Mock（兜底）
 
     返回值始终包含 `source` 字段：
       - 'doubao_asr'    豆包流式语音识别
       - 'whisper'       Whisper ASR 识别
-      - 'llm_simulated' LLM 模拟（⚠️ 非真实语音识别）
-      - 'mock'          本地占位数据（⚠️ 非真实语音识别）
+      - 'mock'          本地占位数据（⚠️ 语音识别不可用，无法反映真实语音内容）
 
     Raises:
         ValueError: 文件格式不支持或文件过大
@@ -363,7 +403,7 @@ async def transcribe(file_path: str, file_size: int = 0) -> dict:
 
     logger.info("转写请求 | file=%s size=%d", Path(file_path).name, file_size)
 
-    # 1. 豆包 ASR（优先尝试）
+    # 1. 豆包 ASR（优先尝试 —— 真正的语音识别）
     result = await doubao_asr_transcribe(file_path, file_size)
     if result:
         logger.info("转写方案: 豆包 ASR")
@@ -375,12 +415,6 @@ async def transcribe(file_path: str, file_size: int = 0) -> dict:
         logger.info("转写方案: Whisper")
         return result
 
-    # 3. DeepSeek LLM 模拟
-    result = await llm_simulated_transcribe(file_path, file_size)
-    if result:
-        logger.warning("转写方案: LLM 模拟（非真实 ASR）")
-        return result
-
-    # 4. 本地 mock
-    logger.warning("转写方案: Mock 占位（非真实 ASR）")
+    # 3. 兜底：Mock 占位（语音识别不可用时的提示）
+    logger.warning("转写方案: Mock 占位（语音识别服务不可用）")
     return mock_transcribe(file_path, file_size)

@@ -69,21 +69,39 @@ def encode_message(message_type: int, payload: bytes, is_last: bool = False) -> 
 
 
 def decode_message(data: bytes):
-    """解码服务端返回的消息"""
-    if len(data) < 8:
+    """解码服务端返回的消息（支持可变长度 header extension）。"""
+    if len(data) < 4:
         return None
     
     byte0 = data[0]
+    version = (byte0 >> 4) & 0x0F
+    header_size = byte0 & 0x0F
+    
+    # 总头部长度 = 4 (base) + header_size * 4 (extension)
+    total_header = 4 + header_size * 4
+    
+    if len(data) < total_header + 4:
+        return None
+    
     byte1 = data[1]
     message_type = (byte1 >> 4) & 0x0F
     serialization = (data[2] >> 4) & 0x0F
     compression = data[2] & 0x0F
     
-    payload_size = struct.unpack(">I", data[4:8])[0]
-    payload = data[8:8 + payload_size]
+    payload_size = struct.unpack(">I", data[total_header:total_header + 4])[0]
+    payload_start = total_header + 4
+    payload_end = payload_start + payload_size
+    
+    if len(data) < payload_end:
+        return None
+    
+    payload = data[payload_start:payload_end]
     
     if serialization == 0x01:
-        return json.loads(payload.decode('utf-8'))
+        try:
+            return json.loads(payload.decode('utf-8'))
+        except json.JSONDecodeError:
+            return payload
     
     return payload
 
@@ -91,11 +109,13 @@ def decode_message(data: bytes):
 class DoubaoASRClient:
     def __init__(
         self,
-        api_key: Optional[str] = None,
+        app_id: Optional[str] = None,
+        access_key: Optional[str] = None,
         resource_id: Optional[str] = None,
         ws_url: Optional[str] = None,
     ):
-        self.api_key = api_key or settings.DOUBAO_ASR_API_KEY
+        self.app_id = app_id or settings.VOLC_APP_ID
+        self.access_key = access_key or settings.DOUBAO_ASR_API_KEY or settings.DOUBAO_API_KEY
         self.resource_id = resource_id or settings.DOUBAO_ASR_RESOURCE_ID
         self.ws_url = ws_url or settings.DOUBAO_ASR_WS_URL
         self._ws = None
@@ -103,10 +123,17 @@ class DoubaoASRClient:
 
     async def connect(self) -> None:
         logger.info(f"Connecting to Doubao ASR: {self.ws_url}")
+        
+        if not self.app_id or not self.access_key:
+            raise ValueError("缺少 VOLC_APP_ID 或 API Key，请在 .env 中配置")
+        
         headers = {
-            "X-Api-Key": self.api_key,
+            "X-Api-App-Key": str(self.app_id),
+            "X-Api-Access-Key": self.access_key,
             "X-Api-Resource-Id": self.resource_id,
             "X-Api-Connect-Id": str(uuid.uuid4()),
+            "X-Api-Request-Id": str(uuid.uuid4()),
+            "X-Api-Sequence": "-1",
         }
         logger.info(f"Headers: {headers}")
         self._ws = await websockets.connect(self.ws_url, additional_headers=headers)
@@ -141,11 +168,25 @@ class DoubaoASRClient:
                             logger.debug(f"Decoded message: {json.dumps(decoded)[:500]}")
                             if "result" in decoded:
                                 result = decoded["result"]
-                                if "text" in result or "utterances" in result:
-                                    yield RecognitionResult(
-                                        text=result.get("text", ""),
-                                        utterances=result.get("utterances")
-                                    )
+                                # 处理 result 为数组或对象
+                                if isinstance(result, list):
+                                    # 格式1: {"result": [{"text": "...", ...}, ...]}
+                                    for item in result:
+                                        if "text" in item or "utterances" in item:
+                                            yield RecognitionResult(
+                                                text=item.get("text", ""),
+                                                utterances=item.get("utterances")
+                                            )
+                                elif isinstance(result, dict):
+                                    # 格式2: {"result": {"text": "..."} 或 {"result": {"additions": {...}}}
+                                    if "text" in result or "utterances" in result:
+                                        yield RecognitionResult(
+                                            text=result.get("text", ""),
+                                            utterances=result.get("utterances")
+                                        )
+                                    else:
+                                        # 没有文本结果（如只有 log_id），记录调试信息
+                                        logger.debug("ASR result 中无文本字段: %s", result)
                             elif "error" in decoded:
                                 logger.error(f"ASR Error: {decoded['error']}")
                                 raise RuntimeError(f"ASR Error: {decoded.get('error', 'Unknown')}")

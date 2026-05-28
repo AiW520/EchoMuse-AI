@@ -95,12 +95,13 @@ async def nova_chat(req: dict):
 
     Body:
         text: str           用户说话内容（ASR 转写后的文本）
+        message: str        替代 text 参数（兼容前端）
         session_id: str     会话 ID（可选，不传自动创建）
         current_page: str   当前页面名（可选，如 "workspace"）
         project_title: str  当前项目标题（可选）
         emotion: str        前端传入的情绪（可选，"tired"/"sad"/...）
     """
-    text = (req.get("text") or "").strip()
+    text = (req.get("text") or req.get("message") or "").strip()
     if not text:
         return Envelope(ok=False, error="text 不能为空")
 

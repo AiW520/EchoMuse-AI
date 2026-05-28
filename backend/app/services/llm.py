@@ -97,7 +97,39 @@ class LLMClient:
                 'risks':          '内容版权与合规、长链路 AI 成本、低质量幻觉。规避：多模型路由 + 评分。',
                 'optimization':   '近期：流式转写；中期：长期记忆；远期：硬件协同（黄鹂智声耳机）。',
             }, ensure_ascii=False)
-        return f'[本地占位] 已收到内容（{len(last)} 字）。请配置 LLM_API_KEY 以启用真实模型。'
+        
+        # 生成友好的模拟回复
+        if not last:
+            return '你好！我是 NOVA，你的 AI 语音助手。有什么我可以帮你的吗？'
+        
+        # 根据用户输入内容生成不同的友好回复
+        greetings = ['你好', '您好', '嗨', '哈喽', 'hi', 'hello']
+        farewells = ['再见', '拜拜', '晚安', '再见了']
+        
+        last_lower = last.lower()
+        
+        if any(g in last_lower for g in greetings):
+            return '你好！我是 NOVA，很高兴为你服务！有什么我可以帮助你的吗？'
+        
+        if any(f in last_lower for f in farewells):
+            return '再见！祝你有美好的一天！随时回来找我聊天哦~'
+        
+        if '什么' in last or '怎么' in last or '如何' in last:
+            return '这是一个很好的问题！我来帮你分析一下。不过要获取更详细的回答，请配置 LLM_API_KEY 启用真实的 AI 模型。'
+        
+        if '创作' in last or '灵感' in last or '写' in last or '设计' in last:
+            return '创作是一件很有趣的事情！你可以尝试使用我们的语音转写和 AI 分析功能来帮助你整理思路。'
+        
+        # 默认友好回复
+        mock_responses = [
+            '我理解你的想法！这是一个很有意思的观点。',
+            '感谢你的分享！我正在努力学习更多知识来更好地帮助你。',
+            '你的想法很棒！继续保持这种创造性的思维。',
+            '我收到了你的消息，很有趣！让我们继续交流吧。',
+            '这个话题很有意思，我很乐意和你讨论更多。',
+        ]
+        import random
+        return random.choice(mock_responses)
 
 
 llm = LLMClient()

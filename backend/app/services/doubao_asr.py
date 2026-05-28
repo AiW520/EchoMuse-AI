@@ -199,11 +199,24 @@ class DoubaoASRClient:
                 logger.debug("ASR 响应: %s", data)
 
                 if "result" in data:
-                    for item in data["result"]:
-                        text = item.get("text", "")
-                        is_final = item.get("is_final", False) or item.get("end", False)
+                    result = data["result"]
+                    # 处理两种格式：数组或对象
+                    if isinstance(result, list):
+                        # 格式1: {"result": [{"text": "...", "is_final": true}, ...]}
+                        for item in result:
+                            text = item.get("text", "")
+                            is_final = item.get("is_final", False) or item.get("end", False)
+                            if text and self._asr_callback:
+                                await self._asr_callback(text, is_final)
+                    elif isinstance(result, dict):
+                        # 格式2: {"result": {"text": "..."} 或 {"result": {"additions": {...}}}
+                        text = result.get("text", "")
                         if text and self._asr_callback:
+                            is_final = result.get("is_final", False) or result.get("end", False)
                             await self._asr_callback(text, is_final)
+                        else:
+                            # 没有文本结果（如只有 log_id），记录调试信息
+                            logger.debug("ASR 结果中无文本: %s", result)
             except json.JSONDecodeError:
                 logger.error("解析 ASR 响应失败")
 

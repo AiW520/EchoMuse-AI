@@ -6,9 +6,11 @@
 
 协议：
   前端 → relay:
-    - 文本 {"type":"start"}         — 开始会话
-    - 文本 {"type":"stop"}          — 用户说完（结束转写）
-    - 二进制                         — PCM 音频 (16kHz/mono/int16LE)
+    - 文本 {"type":"start", "sampleRate": 16000, "language": "zh-CN"}  — 开始会话
+    - 文本 {"type":"audio", "data": "<base64>"}                         — Base64 编码音频
+    - 文本 {"type":"end"}                                               — 结束录音
+    - 文本 {"type":"stop"}                                              — 停止转写
+    - 二进制                                                             — PCM 音频 (16kHz/mono/int16LE)
 
   relay → 前端:
     - 文本 {"type":"ready"}                  — 会话就绪
@@ -18,6 +20,7 @@
 """
 
 import asyncio
+import base64
 import json
 import logging
 
@@ -68,11 +71,31 @@ async def websocket_endpoint(websocket: WebSocket):
                 msg_type = msg.get("type")
 
                 if msg_type == "start":
-                    await asr_client.connect()
-                    await asr_client.start_session()
-                    await websocket.send_text(json.dumps({"type": "ready"}))
+                    logger.info("收到开始消息")
+                    try:
+                        await asr_client.connect()
+                        await asr_client.start_session()
+                        await websocket.send_text(json.dumps({"type": "ready"}))
+                        logger.info("ASR 会话已启动")
+                    except Exception as e:
+                        logger.error("启动ASR失败: %s", e)
+                        await send_error(websocket, str(e))
+
+                elif msg_type == "audio":
+                    audio_base64 = msg.get("data", "")
+                    if audio_base64:
+                        try:
+                            pcm_data = base64.b64decode(audio_base64)
+                            await asr_client.send_audio(pcm_data)
+                        except Exception as e:
+                            logger.error("处理音频数据失败: %s", e)
+
+                elif msg_type == "end":
+                    logger.info("收到结束消息")
+                    await asr_client.end_session()
 
                 elif msg_type == "stop":
+                    logger.info("收到停止消息")
                     await asr_client.end_session()
 
                 elif msg_type == "close":

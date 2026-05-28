@@ -2,58 +2,49 @@
   <view class="page">
     <AuroraBg />
     <view class="content" :style="{ paddingBottom: keyboardHeight > 0 ? keyboardHeight + 'px' : '' }">
-      <NavBar title="NOVA" :back="true" />
-      
-      <view class="status-bar em-gpu">
-        <view class="status-chip" :class="'status-' + novaMode">
-          <view class="status-dot" />
-          <text class="status-label">{{ modeLabel }}</text>
-        </view>
-        <view class="status-extra">
-          <text v-if="emotionText" class="emotion-tag">{{ emotionText }}</text>
-          <text v-if="connectionHint" class="conn-hint">{{ connectionHint }}</text>
-        </view>
-      </view>
-
-      <scroll-view v-if="!isRecording" scroll-x class="quick-chips" :show-scrollbar="false">
-        <view v-for="chip in quickChips" :key="chip.label" class="quick-chip" @tap="sendQuick(chip.text)">
-          {{ chip.icon }} {{ chip.label }}
-        </view>
-      </scroll-view>
-
-      <scroll-view ref="chatScrollRef" scroll-y class="chat-list em-scroll" :scroll-into-view="scrollToId" :scroll-with-animation="true" :enhanced="true" :show-scrollbar="false" enable-back-to-top>
-        <view v-if="messages.length === 0 && !loading" class="empty-state em-fade-up">
-          <view class="empty-orb">
-            <view class="empty-orb__ring" />
-            <view class="empty-orb__core">✦</view>
+      <!-- Header -->
+      <NavBar title="NOVA" :back="true">
+        <template #right>
+          <view class="nova-header__right">
+            <view v-if="connectionHint" class="conn-dot" />
+            <text class="nova-header__mode-tag">{{ modeTag }}</text>
           </view>
-          <text class="empty-title">嗨，我是 NOVA</text>
-          <text class="empty-desc">你的 AI 语音助手，能聊天、创作、解答问题</text>
-          <view class="empty-hints">
-            <view v-for="hint in emptyHints" :key="hint" class="empty-hint" @tap="sendTextDirect(hint)">
+        </template>
+      </NavBar>
+
+      <!-- Chat Area -->
+      <scroll-view ref="chatScrollRef" scroll-y class="chat-area" :scroll-into-view="scrollToId" :scroll-with-animation="true" :enhanced="true" :show-scrollbar="false">
+        <!-- Empty State -->
+        <view v-if="messages.length === 0 && !loading" class="nova-empty em-fade-up">
+          <view class="nova-empty__orb">
+            <view class="nova-empty__ring" />
+            <view class="nova-empty__core">✦</view>
+          </view>
+          <text class="nova-empty__title">NOVA 语音助手</text>
+          <text class="nova-empty__desc">按住下方按钮，和我语音聊天吧</text>
+          <view class="nova-empty__hints">
+            <view v-for="hint in emptyHints" :key="hint" class="nova-empty__hint em-touch" @tap="sendTextDirect(hint)">
               <text>{{ hint }}</text>
             </view>
           </view>
         </view>
 
-        <view v-else class="chat-list__inner">
-          <view v-for="(m, i) in messages" :key="i" :id="'msg-' + i" class="chat-row em-fade-up" :class="'chat-' + m.role">
-            <view v-if="m.role === 'nova'" class="chat-avatar em-gpu">
-              <view class="nova-avatar">✦</view>
+        <!-- Messages -->
+        <view v-else class="chat-messages">
+          <view v-for="(m, i) in messages" :key="i" :id="'msg-' + i" class="chat-msg em-fade-up" :class="'msg-' + m.role">
+            <view v-if="m.role === 'nova'" class="chat-msg__avatar em-gpu">
+              <text>✦</text>
             </view>
-            <view class="chat-bubble" :class="'bubble-' + m.role">
-              <text class="chat-text">{{ m.content }}</text>
-              <view v-if="m.role === 'nova' && m.mode" class="chat-meta">
-                <text class="chat-mode-tag">{{ modeLabelMap[m.mode] || m.mode }}</text>
-              </view>
+            <view class="chat-msg__bubble" :class="'bubble-' + m.role">
+              <text class="chat-msg__text">{{ m.content }}</text>
             </view>
           </view>
 
-          <view v-if="loading" class="chat-row chat-assistant">
-            <view class="chat-avatar em-gpu">
-              <view class="nova-avatar nova-avatar--thinking">✦</view>
+          <view v-if="loading" class="chat-msg msg-nova">
+            <view class="chat-msg__avatar em-gpu">
+              <text class="nova-thinking">✦</text>
             </view>
-            <view class="chat-bubble bubble-assistant">
+            <view class="chat-msg__bubble bubble-nova">
               <view class="typing-dots">
                 <view class="typing-dot" />
                 <view class="typing-dot" />
@@ -66,41 +57,51 @@
         </view>
       </scroll-view>
 
-      <view v-if="isRecording" class="voice-wave-area em-gpu">
-        <view class="voice-wave-bars">
-          <view v-for="i in 20" :key="i" class="voice-wave-bar" :style="{ height: waveHeights[i - 1] + 'px', animationDelay: (i * 60) + 'ms' }" />
+      <!-- Voice Recording Wave -->
+      <view v-if="isRecording" class="nova-wave em-gpu">
+        <view class="nova-wave__bars">
+          <view v-for="i in 20" :key="i" class="nova-wave__bar" :style="{ height: waveHeights[i - 1] + 'px' }" />
         </view>
-        <text class="voice-wave-hint">{{ recordingStatus }}</text>
-        <text v-if="asrPreview" class="voice-wave-preview">{{ asrPreview }}</text>
+        <text class="nova-wave__status">{{ recordingStatus }}</text>
+        <text v-if="asrPreview" class="nova-wave__preview">{{ asrPreview }}</text>
       </view>
 
-      <view class="input-bar em-gpu" :class="{ 'input-bar--keyboard': keyboardHeight > 0 }">
-        <view v-if="ttsPlaying" class="interrupt-fab em-touch" @tap="stopTTS">
-          <text class="interrupt-fab__icon">⏹</text>
-          <text class="interrupt-fab__label">停止</text>
+      <!-- Voice Button (Center-Bottom Area) -->
+      <view class="nova-voice-section" :class="{ 'nova-voice-section--recording': isRecording }">
+        <!-- Interrupt TTS -->
+        <view v-if="ttsPlaying" class="nova-interrupt em-touch" @tap="stopTTS">
+          <text class="nova-interrupt__icon">⏹</text>
+          <text class="nova-interrupt__label">停止播放</text>
         </view>
 
-        <view class="input-bar__inner">
-          <view class="input-bar__mode em-touch" @tap="toggleInputMode">
-            <text class="mode-icon">{{ isVoiceMode ? '🎙' : '⌨' }}</text>
+        <view class="nova-voice-btn em-touch" :class="{ active: isRecording }" @touchstart.prevent="startRecording" @touchend.prevent="stopRecording" @touchcancel.prevent="stopRecording" @mousedown.prevent="startRecording" @mouseup.prevent="stopRecording" @mouseleave.prevent="stopRecording">
+          <view class="nova-voice-btn__ring" />
+          <view class="nova-voice-btn__inner">
+            <text class="nova-voice-btn__icon">{{ isRecording ? '🎤' : '🎙' }}</text>
+          </view>
+          <text class="nova-voice-btn__label">{{ isRecording ? '松开发送' : '按住说话' }}</text>
+        </view>
+      </view>
+
+      <!-- Text Input (Minimal, Bottom) -->
+      <view class="nova-input-bar em-gpu" :class="{ 'nova-input-bar--keyboard': keyboardHeight > 0 }">
+        <view class="nova-input-bar__inner">
+          <view class="nova-input-bar__icon em-touch" @tap="toggleInputMode">
+            <text>{{ isVoiceMode ? '⌨' : '🎙' }}</text>
           </view>
 
           <template v-if="!isVoiceMode">
-            <view class="input-bar__input-wrap">
-              <input v-model="inputText" type="text" class="input-bar__input" placeholder="说点什么吧..." :maxlength="MAX_INPUT_LEN" confirm-type="send" :adjust-position="false" :disabled="loading" @confirm="sendText" @focus="onInputFocus" @blur="onInputBlur" />
+            <view class="nova-input-bar__wrap">
+              <input v-model="inputText" type="text" class="nova-input-bar__input" placeholder="或输入文字…" :maxlength="MAX_INPUT_LEN" confirm-type="send" :adjust-position="false" :disabled="loading" @confirm="sendText" @focus="onInputFocus" @blur="onInputBlur" />
             </view>
-            <view class="input-bar__send em-touch" :class="{ disabled: !inputText.trim() || loading }" @tap="sendText">
+            <view class="nova-input-bar__send em-touch" :class="{ disabled: !inputText.trim() || loading }" @tap="sendText">
               <text>↑</text>
             </view>
           </template>
 
           <template v-else>
-            <view class="voice-input-area">
-              <view class="voice-btn em-touch" :class="{ active: isRecording }" @touchstart="startRecording" @touchend="stopRecording" @touchcancel="stopRecording" @tap="toggleRecording">
-                <view class="voice-btn__ring" />
-                <text class="voice-btn__icon">{{ isRecording ? '🎤' : '🎙' }}</text>
-                <text class="voice-btn__label">{{ isRecording ? '录音中...' : '按住说话' }}</text>
-              </view>
+            <view class="nova-input-bar__placeholder">
+              <text class="nova-input-bar__placeholder-text">语音输入模式</text>
             </view>
           </template>
         </view>
@@ -124,41 +125,31 @@ interface NovaMessage {
   role: 'user' | 'nova'
   content: string
   mode?: string
-  emotion?: string
 }
 
 const messages = ref<NovaMessage[]>([])
 const inputText = ref('')
 const loading = ref(false)
-const isVoiceMode = ref(false)
+const isVoiceMode = ref(true)
 const isRecording = ref(false)
-const recordingStatus = ref('正在听…松开发送')
+const recordingStatus = ref('正在听…')
 const asrPreview = ref('')
 const novaMode = ref('casual')
-const emotionText = ref('')
 const sessionId = ref('')
 const scrollToId = ref('')
 const keyboardHeight = ref(0)
 const inputFocused = ref(false)
 const ttsPlaying = ref(false)
-const connectionHint = ref('')
+const connectionHint = ref(false)
 
 const waveCount = 20
-const waveHeights = ref<number[]>(Array.from({ length: waveCount }, () => 15 + Math.random() * 40))
+const waveHeights = ref<number[]>(Array.from({ length: waveCount }, () => 20 + Math.random() * 50))
 let waveInterval: ReturnType<typeof setInterval> | null = null
 
 let currentAudioCtx: UniApp.InnerAudioContext | null = null
 let _sendLock = false
 const MAX_INPUT_LEN = 1000
 let recordedFilePath = ''
-
-const quickChips = [
-  { icon: '💡', label: '创意灵感', text: '给我一些创作灵感' },
-  { icon: '📝', label: '写篇文章', text: '帮我写一篇关于AI的短文' },
-  { icon: '🎨', label: '生成图片', text: '描述一幅赛博朋克风格的画面' },
-  { icon: '📊', label: '分析数据', text: '帮我分析项目的可行性' },
-  { icon: '🎵', label: '音乐推荐', text: '推荐适合专注工作的音乐' },
-]
 
 const emptyHints = [
   '给我讲个关于 AI 的有趣故事',
@@ -168,15 +159,13 @@ const emptyHints = [
 ]
 
 const modeLabels: Record<string, string> = {
-  companion: '陪伴中', creative: '创意中', tech: '技术中', casual: '日常聊天',
+  companion: '陪伴中', creative: '创意中', tech: '技术中', casual: '聊天中',
 }
-const modeLabel = computed(() => modeLabels[novaMode.value] || '待命中')
-const modeLabelMap: Record<string, string> = {
-  companion: '陪伴', creative: '创意', tech: '技术', casual: '日常',
-}
+const modeTag = computed(() => modeLabels[novaMode.value] || '聊天中')
 
 onMounted(() => {
   sessionId.value = 'nova-' + Math.random().toString(36).slice(2, 10)
+  connectionHint.value = true
   // #ifdef APP-PLUS
   uni.onKeyboardHeightChange((res) => {
     keyboardHeight.value = res.height > 0 ? res.height : 0
@@ -192,8 +181,8 @@ onUnmounted(() => {
 function startWaveAnimation() {
   clearWaveInterval()
   waveInterval = setInterval(() => {
-    waveHeights.value = waveHeights.value.map(() => 15 + Math.random() * 40)
-  }, 100)
+    waveHeights.value = waveHeights.value.map(() => 15 + Math.random() * 55)
+  }, 80)
 }
 
 function clearWaveInterval() {
@@ -205,7 +194,9 @@ function onInputBlur() { inputFocused.value = false }
 
 function scrollToBottom() {
   nextTick(() => {
-    scrollToId.value = 'msg-' + (messages.value.length - 1)
+    if (messages.value.length > 0) {
+      scrollToId.value = 'msg-' + (messages.value.length - 1)
+    }
   })
 }
 
@@ -215,6 +206,7 @@ async function sendText() {
   if (!text) return
   _sendLock = true
   inputText.value = ''
+
   messages.value.push({ role: 'user', content: text })
   await nextTick(() => scrollToBottom())
   await doChat(text)
@@ -226,27 +218,14 @@ function sendTextDirect(text: string) {
   sendText()
 }
 
-function sendQuick(text: string) {
-  inputText.value = text
-  sendText()
-}
-
 function toggleInputMode() {
   isVoiceMode.value = !isVoiceMode.value
-}
-
-function toggleRecording() {
-  if (isRecording.value) {
-    stopRecording()
-  } else {
-    startRecording()
-  }
 }
 
 function startRecording() {
   if (isRecording.value || loading.value) return
   isRecording.value = true
-  recordingStatus.value = '正在录音…松开发送'
+  recordingStatus.value = '正在听…'
   asrPreview.value = ''
   startWaveAnimation()
   hapticLight()
@@ -277,19 +256,22 @@ function startRecording() {
 
   // #ifdef H5
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-    const mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/wav' })
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm'
+    const mediaRecorder = new MediaRecorder(stream, { mimeType })
     const audioChunks: Blob[] = []
     mediaRecorder.ondataavailable = (e) => {
       if (e.data.size > 0) audioChunks.push(e.data)
     }
     mediaRecorder.onstop = async () => {
-      const blob = new Blob(audioChunks, { type: 'audio/wav' })
+      const blob = new Blob(audioChunks, { type: mimeType })
       recordedFilePath = URL.createObjectURL(blob)
       handleRecordingComplete()
+      stream.getTracks().forEach(t => t.stop())
     }
-    mediaRecorder.start(1000)
-    ;(window as any).novaMediaRecorder = mediaRecorder
-    ;(window as any).novaAudioStream = stream
+    mediaRecorder.start(250)
+    ;(window as any).__nova_recorder = mediaRecorder
   }).catch(err => {
     console.error('[NOVA] H5 录音权限错误:', err)
     uni.showToast({ title: '无法获取麦克风权限', icon: 'none' })
@@ -300,16 +282,15 @@ function startRecording() {
 
 function stopRecording() {
   if (!isRecording.value) return
-  
+
   // #ifdef APP-PLUS
-  uni.getRecorderManager().stop()
+  const recorder = uni.getRecorderManager()
+  recorder.stop()
   // #endif
 
   // #ifdef H5
-  const recorder = (window as any).novaMediaRecorder
-  const stream = (window as any).novaAudioStream
-  if (recorder) recorder.stop()
-  if (stream) stream.getTracks().forEach(t => t.stop())
+  const rec = (window as any).__nova_recorder
+  if (rec && rec.state === 'recording') rec.stop()
   // #endif
 
   recordingStatus.value = '正在转写…'
@@ -317,7 +298,7 @@ function stopRecording() {
 
 function resetRecording() {
   isRecording.value = false
-  recordingStatus.value = '正在听…松开发送'
+  recordingStatus.value = '正在听…'
   asrPreview.value = ''
   clearWaveInterval()
 }
@@ -332,40 +313,34 @@ async function handleRecordingComplete() {
     recordingStatus.value = '正在转写语音…'
     hapticMedium()
 
-    let base64Data = ''
-    
-    // #ifdef APP-PLUS
-    const file = await uni.getFileSystemManager().readFile({
-      filePath: recordedFilePath,
-      encoding: 'base64',
-    })
-    base64Data = file.data
-    // #endif
+    // apiTranscribe 接受文件路径（H5 Blob URL 或 App 本地路径），内部处理上传
+    const uploadResult = await apiTranscribe(recordedFilePath)
 
-    // #ifdef H5
-    const response = await fetch(recordedFilePath)
-    const blob = await response.blob()
-    const reader = new FileReader()
-    base64Data = await new Promise((resolve) => {
-      reader.onloadend = () => resolve(reader.result as string)
-      reader.readAsDataURL(blob)
-    })
-    base64Data = base64Data.split(',')[1]
-    // #endif
+    if (uploadResult && uploadResult.text) {
+      const transcribed = uploadResult.text
+      asrPreview.value = transcribed
 
-    const res = await apiTranscribe({ file: base64Data, filename: 'record.wav' })
-    if (res && res.text) {
-      asrPreview.value = res.text
-      messages.value.push({ role: 'user', content: res.text })
+      // 如果是 mock 文本，提示用户
+      if (uploadResult.source === 'mock') {
+        uni.showToast({ title: '语音识别暂不可用', icon: 'none', duration: 2000 })
+      }
+
+      messages.value.push({ role: 'user', content: transcribed })
       await nextTick(() => scrollToBottom())
-      await doChat(res.text)
+      await doChat(transcribed)
     } else {
-      uni.showToast({ title: '转写失败', icon: 'none' })
+      uni.showToast({ title: '转写失败，请重试', icon: 'none' })
     }
   } catch (err) {
     console.error('[NOVA] 转写错误:', err)
-    uni.showToast({ title: '转写失败', icon: 'none' })
+    uni.showToast({ title: '转写失败，请重试', icon: 'none' })
   } finally {
+    // 清理 H5 Blob URL
+    // #ifdef H5
+    if (recordedFilePath && recordedFilePath.startsWith('blob:')) {
+      URL.revokeObjectURL(recordedFilePath)
+    }
+    // #endif
     resetRecording()
     recordedFilePath = ''
   }
@@ -373,32 +348,35 @@ async function handleRecordingComplete() {
 
 async function doChat(text: string) {
   loading.value = true
-  
+
   try {
     const res = await apiNovaChat({
       message: text,
       sessionId: sessionId.value,
       mode: settingsStore.novaMode,
     }) as NovaChatResult
-    
+
     if (res && res.response) {
       messages.value.push({
         role: 'nova',
         content: res.response,
         mode: res.mode,
-        emotion: res.emotion,
       })
       novaMode.value = res.mode || 'casual'
-      emotionText.value = res.emotion || ''
       await nextTick(() => scrollToBottom())
-      
+
       if (res.speech) {
         await playTTS(res.speech)
       }
+    } else {
+      messages.value.push({
+        role: 'nova',
+        content: res?.response || '抱歉，我暂时无法回复，请稍后再试。',
+      })
     }
   } catch (err) {
     console.error('[NOVA] 聊天错误:', err)
-    uni.showToast({ title: '对话失败', icon: 'none' })
+    uni.showToast({ title: '对话失败，请检查网络', icon: 'none' })
   } finally {
     loading.value = false
   }
@@ -406,33 +384,54 @@ async function doChat(text: string) {
 
 async function playTTS(audioBase64: string) {
   if (!audioBase64) return
-  
+
   ttsPlaying.value = true
-  
+
   try {
-    const audioData = uni.base64ToArrayBuffer(audioBase64)
     const tempFilePath = `${uni.env.USER_DATA_PATH}/tts_${Date.now()}.wav`
+
+    // #ifdef APP-PLUS
+    const audioData = uni.base64ToArrayBuffer(audioBase64)
     await uni.getFileSystemManager().writeFile({
       filePath: tempFilePath,
       data: audioData,
       encoding: 'binary',
     })
+    // #endif
 
-    return new Promise<void>((resolve, reject) => {
+    // #ifdef H5
+    const byteChars = atob(audioBase64)
+    const byteNums = new Array(byteChars.length)
+    for (let i = 0; i < byteChars.length; i++) {
+      byteNums[i] = byteChars.charCodeAt(i)
+    }
+    const byteArr = new Uint8Array(byteNums)
+    const blob = new Blob([byteArr], { type: 'audio/wav' })
+    const objUrl = URL.createObjectURL(blob)
+    // #endif
+
+    return new Promise<void>((resolve) => {
       currentAudioCtx = uni.createInnerAudioContext()
+      // #ifdef H5
+      currentAudioCtx.src = objUrl
+      // #endif
+      // #ifdef APP-PLUS
       currentAudioCtx.src = tempFilePath
+      // #endif
       currentAudioCtx.onEnded(() => {
         ttsPlaying.value = false
         currentAudioCtx?.destroy()
         currentAudioCtx = null
+        // #ifdef H5
+        URL.revokeObjectURL(objUrl)
+        // #endif
         resolve()
       })
-      currentAudioCtx.onError((err) => {
-        console.error('[NOVA] TTS 播放错误:', err)
+      currentAudioCtx.onError(() => {
         ttsPlaying.value = false
         currentAudioCtx?.destroy()
         currentAudioCtx = null
-        reject(err)
+        resolve()
       })
       currentAudioCtx.play()
     })
@@ -467,109 +466,57 @@ function stopTTS() {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.status-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12rpx 32rpx;
-  background: rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(10px);
-}
-
-.status-chip {
+/* ── Header ── */
+.nova-header__right {
   display: flex;
   align-items: center;
   gap: 12rpx;
-  padding: 8rpx 20rpx;
-  border-radius: 20rpx;
-  background: rgba(100, 100, 150, 0.3);
-  
-  &.status-casual { background: rgba(100, 150, 200, 0.3); }
-  &.status-creative { background: rgba(180, 100, 200, 0.3); }
-  &.status-tech { background: rgba(100, 200, 180, 0.3); }
-  &.status-companion { background: rgba(200, 150, 100, 0.3); }
 }
 
-.status-dot {
+.conn-dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
   background: #4ade80;
-  animation: pulse 2s infinite;
+  animation: conn-pulse 2s infinite;
 }
 
-@keyframes pulse {
+@keyframes conn-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  50% { opacity: 0.4; }
 }
 
-.status-label {
+.nova-header__mode-tag {
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.status-extra {
-  display: flex;
-  gap: 16rpx;
-}
-
-.emotion-tag {
-  font-size: 22rpx;
-  color: #fbbf24;
-  padding: 4rpx 12rpx;
-  background: rgba(251, 191, 36, 0.2);
-  border-radius: 8rpx;
-}
-
-.conn-hint {
-  font-size: 22rpx;
-  color: #4ade80;
-}
-
-.quick-chips {
-  white-space: nowrap;
-  padding: 20rpx 32rpx;
-  gap: 16rpx;
-}
-
-.quick-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 16rpx 28rpx;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 4rpx 16rpx;
   background: rgba(255, 255, 255, 0.08);
-  border-radius: 32rpx;
-  font-size: 26rpx;
-  color: rgba(255, 255, 255, 0.9);
-  margin-right: 16rpx;
-  backdrop-filter: blur(10px);
-  border: 1rpx solid rgba(255, 255, 255, 0.1);
-  
-  &:active {
-    background: rgba(255, 255, 255, 0.15);
-  }
+  border-radius: 16rpx;
 }
 
-.chat-list {
+/* ── Chat Area ── */
+.chat-area {
   flex: 1;
+  overflow-y: auto;
   padding: 0 32rpx;
 }
 
-.empty-state {
+.nova-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 120rpx 32rpx;
+  padding: 100rpx 32rpx 60rpx;
 }
 
-.empty-orb {
+.nova-empty__orb {
   position: relative;
-  width: 200rpx;
-  height: 200rpx;
-  margin-bottom: 40rpx;
+  width: 180rpx;
+  height: 180rpx;
+  margin-bottom: 32rpx;
 }
 
-.empty-orb__ring {
+.nova-empty__ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -577,17 +524,17 @@ function stopTTS() {
   animation: orb-ring 3s linear infinite;
 }
 
-.empty-orb__core {
+.nova-empty__core {
   position: absolute;
-  inset: 30rpx;
+  inset: 24rpx;
   border-radius: 50%;
-  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, #60a5fa, #a78bfa);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 60rpx;
+  font-size: 56rpx;
   color: white;
-  animation: orb-pulse 2s ease-in-out infinite;
+  animation: orb-pulse 2.5s ease-in-out infinite;
 }
 
 @keyframes orb-ring {
@@ -596,336 +543,344 @@ function stopTTS() {
 }
 
 @keyframes orb-pulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 40rpx rgba(100, 200, 255, 0.5); }
-  50% { transform: scale(1.05); box-shadow: 0 0 80rpx rgba(100, 200, 255, 0.8); }
+  0%, 100% { transform: scale(1); box-shadow: 0 0 30rpx rgba(96, 165, 250, 0.4); }
+  50% { transform: scale(1.06); box-shadow: 0 0 60rpx rgba(96, 165, 250, 0.7); }
 }
 
-.empty-title {
+.nova-empty__title {
   font-size: 40rpx;
-  font-weight: 600;
+  font-weight: 700;
   color: white;
-  margin-bottom: 16rpx;
+  margin-bottom: 12rpx;
 }
 
-.empty-desc {
-  font-size: 28rpx;
-  color: rgba(255, 255, 255, 0.6);
-  margin-bottom: 48rpx;
+.nova-empty__desc {
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.5);
+  margin-bottom: 40rpx;
 }
 
-.empty-hints {
+.nova-empty__hints {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
   justify-content: center;
+  max-width: 500rpx;
 }
 
-.empty-hint {
+.nova-empty__hint {
   padding: 12rpx 24rpx;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
   border-radius: 24rpx;
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.8);
-  
+  color: rgba(255, 255, 255, 0.7);
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+
   &:active {
-    background: rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.12);
   }
 }
 
-.chat-list__inner {
-  padding-bottom: 40rpx;
+/* ── Chat Messages ── */
+.chat-messages {
+  padding-bottom: 32rpx;
 }
 
-.chat-row {
+.chat-msg {
   display: flex;
-  gap: 20rpx;
-  margin-bottom: 32rpx;
-  
-  &.chat-user {
+  gap: 16rpx;
+  margin-bottom: 28rpx;
+
+  &.msg-user {
     justify-content: flex-end;
-    .chat-bubble { background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%); }
   }
-  
-  &.chat-nova, &.chat-assistant {
+
+  &.msg-nova {
     justify-content: flex-start;
   }
 }
 
-.chat-avatar {
+.chat-msg__avatar {
   flex-shrink: 0;
-}
-
-.nova-avatar {
-  width: 80rpx;
-  height: 80rpx;
+  width: 72rpx;
+  height: 72rpx;
   border-radius: 50%;
-  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, #60a5fa, #a78bfa);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32rpx;
+  font-size: 28rpx;
   color: white;
-  
-  &.nova-avatar--thinking {
-    animation: thinking 1s ease-in-out infinite;
+
+  .nova-thinking {
+    animation: throb 1.2s ease-in-out infinite;
   }
 }
 
-@keyframes thinking {
+@keyframes throb {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  50% { opacity: 0.4; }
 }
 
-.chat-bubble {
-  max-width: 75%;
-  padding: 24rpx 32rpx;
-  border-radius: 32rpx;
-  
+.chat-msg__bubble {
+  max-width: 72%;
+  padding: 20rpx 28rpx;
+  border-radius: 28rpx;
+
   &.bubble-user {
+    background: linear-gradient(135deg, #60a5fa, #3b82f6);
     border-bottom-right-radius: 8rpx;
   }
-  
-  &.bubble-nova, &.bubble-assistant {
-    background: rgba(255, 255, 255, 0.1);
+
+  &.bubble-nova {
+    background: rgba(255, 255, 255, 0.08);
     border-bottom-left-radius: 8rpx;
   }
 }
 
-.chat-text {
-  font-size: 30rpx;
-  line-height: 1.6;
+.chat-msg__text {
+  font-size: 28rpx;
+  line-height: 1.55;
   color: white;
-}
-
-.chat-meta {
-  margin-top: 12rpx;
-}
-
-.chat-mode-tag {
-  font-size: 20rpx;
-  color: rgba(255, 255, 255, 0.6);
 }
 
 .typing-dots {
   display: flex;
   gap: 8rpx;
+  padding: 4rpx 0;
 }
 
 .typing-dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.5);
-  animation: typing 1.4s infinite ease-in-out;
-  
+  background: rgba(255, 255, 255, 0.4);
+  animation: dot-bounce 1.4s infinite ease-in-out;
+
   &:nth-child(1) { animation-delay: 0s; }
   &:nth-child(2) { animation-delay: 0.2s; }
   &:nth-child(3) { animation-delay: 0.4s; }
 }
 
-@keyframes typing {
-  0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
+@keyframes dot-bounce {
+  0%, 80%, 100% { transform: scale(0.5); opacity: 0.3; }
   40% { transform: scale(1); opacity: 1; }
 }
 
 .chat-spacer {
-  height: 200rpx;
+  height: 60rpx;
 }
 
-.voice-wave-area {
-  position: fixed;
-  bottom: 200rpx;
-  left: 0;
-  right: 0;
-  padding: 32rpx;
-  background: linear-gradient(to top, rgba(10, 10, 15, 0.9) 0%, transparent 100%);
+/* ── Voice Recording Wave ── */
+.nova-wave {
   display: flex;
   flex-direction: column;
   align-items: center;
-  z-index: 10;
+  padding: 20rpx 32rpx 12rpx;
 }
 
-.voice-wave-bars {
+.nova-wave__bars {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  height: 100rpx;
+  gap: 6rpx;
+  height: 80rpx;
 }
 
-.voice-wave-bar {
-  width: 8rpx;
-  background: linear-gradient(to top, #60a5fa 0%, #a78bfa 100%);
+.nova-wave__bar {
+  width: 7rpx;
+  background: linear-gradient(to top, #60a5fa, #a78bfa);
   border-radius: 4rpx;
-  animation: wave 0.8s ease-in-out infinite alternate;
+  transition: height 0.08s ease;
 }
 
-@keyframes wave {
-  from { opacity: 0.5; }
-  to { opacity: 1; }
-}
-
-.voice-wave-hint {
-  margin-top: 20rpx;
-  font-size: 28rpx;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.voice-wave-preview {
+.nova-wave__status {
   margin-top: 12rpx;
-  font-size: 32rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.nova-wave__preview {
+  margin-top: 8rpx;
+  font-size: 30rpx;
   color: white;
-  text-align: center;
   max-width: 80%;
+  text-align: center;
 }
 
-.input-bar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 16rpx 32rpx;
-  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
-  background: rgba(10, 10, 15, 0.95);
-  backdrop-filter: blur(20px);
-  border-top: 1rpx solid rgba(255, 255, 255, 0.1);
-}
-
-.input-bar--keyboard {
-  padding-bottom: 16rpx;
-}
-
-.interrupt-fab {
-  position: absolute;
-  right: 32rpx;
-  bottom: calc(160rpx + env(safe-area-inset-bottom));
+/* ── Voice Button Section (Center-Bottom) ── */
+.nova-voice-section {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20rpx 32rpx;
-  background: rgba(239, 68, 68, 0.9);
+  padding: 24rpx 0 32rpx;
+  position: relative;
+}
+
+.nova-interrupt {
+  position: absolute;
+  top: -60rpx;
+  right: 48rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16rpx 28rpx;
+  background: rgba(239, 68, 68, 0.85);
   border-radius: 50rpx;
-  animation: float 2s ease-in-out infinite;
-  z-index: 20;
+  animation: bob 2s ease-in-out infinite;
+  z-index: 5;
 }
 
-@keyframes float {
+@keyframes bob {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10rpx); }
+  50% { transform: translateY(-8rpx); }
 }
 
-.interrupt-fab__icon {
-  font-size: 32rpx;
+.nova-interrupt__icon {
+  font-size: 28rpx;
   color: white;
 }
 
-.interrupt-fab__label {
+.nova-interrupt__label {
   font-size: 20rpx;
   color: rgba(255, 255, 255, 0.8);
+  margin-top: 2rpx;
 }
 
-.input-bar__inner {
+.nova-voice-btn {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 16rpx;
+  justify-content: center;
+  width: 180rpx;
+  height: 180rpx;
+
+  &.active {
+    .nova-voice-btn__ring {
+      animation: ring-expand 1s ease-out infinite;
+    }
+    .nova-voice-btn__inner {
+      transform: scale(0.92);
+      box-shadow: 0 0 80rpx rgba(96, 165, 250, 0.7);
+    }
+  }
 }
 
-.input-bar__mode {
-  width: 80rpx;
-  height: 80rpx;
+.nova-voice-btn__ring {
+  position: absolute;
+  inset: -8rpx;
+  border-radius: 50%;
+  border: 3rpx solid rgba(96, 165, 250, 0.25);
+}
+
+@keyframes ring-expand {
+  0% { transform: scale(1); opacity: 0.6; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.nova-voice-btn__inner {
+  width: 160rpx;
+  height: 160rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #60a5fa, #a78bfa);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 8rpx 32rpx rgba(96, 165, 250, 0.3);
+}
+
+.nova-voice-btn__icon {
+  font-size: 52rpx;
+}
+
+.nova-voice-btn__label {
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.75);
+  margin-top: 16rpx;
+  letter-spacing: 2rpx;
+}
+
+/* ── Text Input Bar (Minimal, Bottom) ── */
+.nova-input-bar {
+  border-top: 1rpx solid rgba(255, 255, 255, 0.06);
+  padding: 16rpx 32rpx;
+  background: rgba(10, 10, 15, 0.85);
+  backdrop-filter: blur(16px);
+}
+
+.nova-input-bar--keyboard {
+  padding-bottom: 16rpx;
+}
+
+.nova-input-bar__inner {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.nova-input-bar__icon {
+  width: 72rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
   border-radius: 50%;
+  font-size: 32rpx;
 }
 
-.mode-icon {
-  font-size: 36rpx;
-}
-
-.input-bar__input-wrap {
+.nova-input-bar__wrap {
   flex: 1;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 40rpx;
-  padding: 0 32rpx;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 36rpx;
+  padding: 0 28rpx;
 }
 
-.input-bar__input {
+.nova-input-bar__input {
   width: 100%;
-  height: 80rpx;
-  font-size: 30rpx;
+  height: 72rpx;
+  font-size: 28rpx;
   color: white;
   background: transparent;
 }
 
-.input-bar__send {
-  width: 80rpx;
-  height: 80rpx;
+.nova-input-bar__send {
+  width: 72rpx;
+  height: 72rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+  background: linear-gradient(135deg, #60a5fa, #3b82f6);
   border-radius: 50%;
-  font-size: 36rpx;
+  font-size: 32rpx;
   color: white;
-  
+
   &.disabled {
-    opacity: 0.5;
+    opacity: 0.4;
   }
 }
 
-.voice-input-area {
+.nova-input-bar__placeholder {
   flex: 1;
   display: flex;
-  justify-content: center;
-}
-
-.voice-btn {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 160rpx;
-  height: 160rpx;
-  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
-  border-radius: 50%;
-  position: relative;
-  
-  &.active {
-    transform: scale(0.95);
-    box-shadow: 0 0 60rpx rgba(100, 200, 255, 0.6);
-  }
+  height: 72rpx;
 }
 
-.voice-btn__ring {
-  position: absolute;
-  inset: -10rpx;
-  border: 3rpx solid rgba(100, 200, 255, 0.3);
-  border-radius: 50%;
-  animation: ring-pulse 1.5s ease-out infinite;
+.nova-input-bar__placeholder-text {
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.35);
 }
 
-@keyframes ring-pulse {
-  from { transform: scale(1); opacity: 0.5; }
-  to { transform: scale(1.2); opacity: 0; }
-}
-
-.voice-btn__icon {
-  font-size: 48rpx;
-}
-
-.voice-btn__label {
-  font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.9);
-  margin-top: 8rpx;
-}
-
+/* ── Animations ── */
 .em-fade-up {
-  animation: fade-up 0.3s ease-out;
+  animation: fade-up 0.35s ease-out;
 }
 
 @keyframes fade-up {
-  from { opacity: 0; transform: translateY(20rpx); }
+  from { opacity: 0; transform: translateY(16rpx); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -933,11 +888,8 @@ function stopTTS() {
   transform: translateZ(0);
 }
 
-.em-scroll {
-  -webkit-overflow-scrolling: touch;
-}
-
 .em-touch {
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 </style>
