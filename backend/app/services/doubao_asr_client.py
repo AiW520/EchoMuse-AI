@@ -2,12 +2,19 @@
 """
 豆包流式语音识别 API 客户端
 基于官方文档实现：D:\Develop\EchoMuseAI\大模型流式语音识别API.md
+
+增强功能：
+- 连接超时控制
+- 接收结果超时控制  
+- 整体处理超时控制
+- 改进错误处理和日志
 """
 import asyncio
 import struct
 import json
 import uuid
 import logging
+import time
 from typing import Optional
 
 import websockets
@@ -16,6 +23,12 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# ASR 超时配置
+ASR_CONNECTION_TIMEOUT = 10.0  # 连接超时（秒）
+ASR_RECEIVE_TIMEOUT = 30.0  # 接收结果超时（秒）
+ASR_TOTAL_TIMEOUT = 60.0  # 整体处理超时（秒）
+ASR_IDLE_TIMEOUT = 5.0  # 空闲超时（秒，无新结果则认为识别完成）
 
 
 class AudioConfig(BaseModel):
@@ -121,8 +134,8 @@ class DoubaoASRClient:
         self._ws = None
         self._connected = False
 
-    async def connect(self) -> None:
-        logger.info(f"Connecting to Doubao ASR: {self.ws_url}")
+    async def connect(self, timeout: float = ASR_CONNECTION_TIMEOUT) -> None:
+        logger.info(f"Connecting to Doubao ASR: {self.ws_url} (timeout={timeout}s)")
         
         if not self.app_id or not self.access_key:
             raise ValueError("缺少 VOLC_APP_ID 或 API Key，请在 .env 中配置")
@@ -135,10 +148,24 @@ class DoubaoASRClient:
             "X-Api-Request-Id": str(uuid.uuid4()),
             "X-Api-Sequence": "-1",
         }
-        logger.info(f"Headers: {headers}")
-        self._ws = await websockets.connect(self.ws_url, additional_headers=headers)
-        self._connected = True
-        logger.info("Doubao ASR connected")
+        logger.debug(f"Headers: {headers}")
+        
+        try:
+            # 添加连接超时
+            self._ws = await asyncio.wait_for(
+                websockets.connect(self.ws_url, additional_headers=headers),
+                timeout=timeout
+            )
+            self._connected = True
+            logger.info("Doubao ASR connected successfully")
+        except asyncio.TimeoutError:
+            logger.error(f"ASR 连接超时（{timeout}秒）")
+            self._connected = False
+            raise TimeoutError(f"ASR 连接超时，请检查网络或服务状态")
+        except Exception as e:
+            logger.error(f"ASR 连接失败: {e}")
+            self._connected = False
+            raise
 
     async def send_config(self, config: FullClientRequest) -> None:
         if not self._ws or not self._connected:
@@ -155,22 +182,32 @@ class DoubaoASRClient:
         logger.debug(f"Sending audio: {len(message)} bytes, is_last={is_last}")
         await self._ws.send(message)
 
-    async def receive_results(self):
+    async def receive_results(self, idle_timeout: float = ASR_IDLE_TIMEOUT):
+        """
+        接收识别结果，支持空闲超时控制
+        
+        Args:
+            idle_timeout: 空闲超时（秒），超过此时间没有新结果则认为识别完成
+        """
         if not self._ws or not self._connected:
             raise RuntimeError("Not connected")
+        
+        last_result_time = time.time()
+        has_result = False
+        
         try:
             async for msg in self._ws:
-                if isinstance(msg, bytes):
-                    logger.debug(f"Received message: {len(msg)} bytes")
-                    try:
+                try:
+                    if isinstance(msg, bytes):
+                        logger.debug(f"Received message: {len(msg)} bytes")
                         decoded = decode_message(msg)
                         if decoded and isinstance(decoded, dict):
                             logger.debug(f"Decoded message: {json.dumps(decoded)[:500]}")
                             if "result" in decoded:
+                                last_result_time = time.time()
+                                has_result = True
                                 result = decoded["result"]
-                                # 处理 result 为数组或对象
                                 if isinstance(result, list):
-                                    # 格式1: {"result": [{"text": "...", ...}, ...]}
                                     for item in result:
                                         if "text" in item or "utterances" in item:
                                             yield RecognitionResult(
@@ -178,23 +215,32 @@ class DoubaoASRClient:
                                                 utterances=item.get("utterances")
                                             )
                                 elif isinstance(result, dict):
-                                    # 格式2: {"result": {"text": "..."} 或 {"result": {"additions": {...}}}
                                     if "text" in result or "utterances" in result:
                                         yield RecognitionResult(
                                             text=result.get("text", ""),
                                             utterances=result.get("utterances")
                                         )
                                     else:
-                                        # 没有文本结果（如只有 log_id），记录调试信息
                                         logger.debug("ASR result 中无文本字段: %s", result)
                             elif "error" in decoded:
                                 logger.error(f"ASR Error: {decoded['error']}")
                                 raise RuntimeError(f"ASR Error: {decoded.get('error', 'Unknown')}")
-                    except Exception as e:
-                        logger.error(f"Decode error: {e}")
-                        logger.debug(f"Raw message hex: {msg.hex()[:200]}")
+                    else:
+                        logger.debug(f"Received non-bytes message: {type(msg)}")
+                except Exception as e:
+                    logger.error(f"Decode error: {e}")
+                    logger.debug(f"Raw message hex: {msg.hex()[:200]}")
+                
+                # 检查空闲超时
+                if has_result and (time.time() - last_result_time) > idle_timeout:
+                    logger.info(f"ASR 空闲超时（{idle_timeout}秒无新结果），结束接收")
+                    break
+                    
         except websockets.exceptions.ConnectionClosed:
-            logger.info("Doubao ASR connection closed")
+            logger.info("Doubao ASR connection closed normally")
+        except Exception as e:
+            logger.error(f"接收结果异常: {e}")
+            raise
 
     async def close(self) -> None:
         self._connected = False
@@ -214,8 +260,28 @@ async def transcribe_file(
     audio_path: str,
     config: Optional[FullClientRequest] = None,
     chunk_size_ms: int = 200,
+    timeout: float = ASR_TOTAL_TIMEOUT,
 ) -> RecognitionResult:
+    """
+    转写音频文件，支持超时控制
+    
+    Args:
+        audio_path: 音频文件路径
+        config: 请求配置
+        chunk_size_ms: 音频分片大小（毫秒）
+        timeout: 整体超时时间（秒）
+    
+    Returns:
+        RecognitionResult: 识别结果
+    
+    Raises:
+        TimeoutError: 处理超时
+        RuntimeError: 识别失败
+    """
     import wave
+    start_time = time.time()
+    
+    logger.info(f"开始 ASR 转写 | file={audio_path} | timeout={timeout}s")
     
     is_wav = audio_path.lower().endswith(".wav")
     audio_data = b""
@@ -233,6 +299,8 @@ async def transcribe_file(
     else:
         with open(audio_path, "rb") as f:
             audio_data = f.read()
+    
+    logger.info(f"音频数据大小: {len(audio_data)} bytes")
 
     if config is None:
         config = FullClientRequest(
@@ -247,7 +315,8 @@ async def transcribe_file(
 
     bytes_per_second = sample_rate * (bits_per_sample // 8) * channels
     chunk_size = int(bytes_per_second * (chunk_size_ms / 1000))
-    logger.info(f"Chunk size: {chunk_size} bytes ({chunk_size_ms}ms)")
+    total_chunks = (len(audio_data) + chunk_size - 1) // chunk_size
+    logger.info(f"Chunk size: {chunk_size} bytes ({chunk_size_ms}ms), total chunks: {total_chunks}")
 
     async def collect_results(client):
         results = []
@@ -255,18 +324,56 @@ async def transcribe_file(
             results.append(result)
         return results
 
-    async with DoubaoASRClient() as client:
-        await client.send_config(config)
-        
-        receive_task = asyncio.create_task(collect_results(client))
-        
-        for i in range(0, len(audio_data), chunk_size):
-            chunk = audio_data[i:i + chunk_size]
-            is_last = (i + chunk_size) >= len(audio_data)
-            await client.send_audio(chunk, is_last)
-        
-        results = await receive_task
-        
-        if results:
-            return results[-1]
-        raise RuntimeError("No result received from ASR")
+    try:
+        results = []
+        async with DoubaoASRClient() as client:
+            await client.send_config(config)
+            
+            # 创建接收任务
+            receive_task = asyncio.create_task(collect_results(client))
+            
+            # 发送音频数据（分批发送）
+            for i in range(0, len(audio_data), chunk_size):
+                # 检查整体超时
+                elapsed = time.time() - start_time
+                if elapsed > timeout:
+                    receive_task.cancel()
+                    raise TimeoutError(f"ASR 处理超时（{timeout}秒）")
+                
+                chunk = audio_data[i:i + chunk_size]
+                is_last = (i + chunk_size) >= len(audio_data)
+                await client.send_audio(chunk, is_last)
+                
+                # 发送间隔控制，避免发送过快
+                if not is_last:
+                    await asyncio.sleep(0.01)
+            
+            logger.info(f"音频发送完成，等待识别结果...")
+            
+            # 等待结果，添加接收超时
+            try:
+                results = await asyncio.wait_for(receive_task, timeout=ASR_RECEIVE_TIMEOUT)
+            except asyncio.TimeoutError:
+                logger.warning(f"ASR 接收结果超时（{ASR_RECEIVE_TIMEOUT}秒），尝试返回已有结果")
+                if not receive_task.done():
+                    receive_task.cancel()
+                    
+            elapsed = time.time() - start_time
+            logger.info(f"ASR 转写完成 | 耗时: {elapsed:.2f}s")
+            
+            if results:
+                result = results[-1]
+                logger.info(f"识别结果: {result.text[:100] if result.text else '(无文本)'}")
+                return result
+            else:
+                logger.warning("未收到识别结果")
+                raise RuntimeError("No result received from ASR")
+                 
+    except asyncio.TimeoutError as e:
+        elapsed = time.time() - start_time
+        logger.error(f"ASR 处理超时 | 耗时: {elapsed:.2f}s | 错误: {e}")
+        raise TimeoutError(f"ASR 处理超时（{timeout}秒）")
+    except Exception as e:
+        elapsed = time.time() - start_time
+        logger.error(f"ASR 转写失败 | 耗时: {elapsed:.2f}s | 错误: {e}", exc_info=True)
+        raise

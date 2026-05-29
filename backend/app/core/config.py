@@ -28,10 +28,12 @@ class Settings(BaseSettings):
     USE_PLACEHOLDER_IMAGES: bool = True
 
     # ── 豆包 / 火山引擎语音 ──
-    # 统一 API Key（ASR + TTS 共用）
+    # 统一 API Key（端到端实时语音大模型使用）
+    VOLC_API_KEY: str = ''
+    # 兼容旧配置
     DOUBAO_API_KEY: str = ''
-    # 批量 ASR (BigModel) — 用于文件上传转写场景
     VOLCENGINE_API_KEY: str = ''
+    # 批量 ASR (BigModel) — 用于文件上传转写场景
     VOLCENGINE_RESOURCE_ID: str = 'volc.seedasr.auc'
     # 流式 ASR / 实时对话式 AI — 用于 NOVA 实时语音
     VOLC_APP_ID: str = ''
@@ -43,6 +45,11 @@ class Settings(BaseSettings):
     DOUBAO_ASR_API_KEY: str = ''
     DOUBAO_ASR_RESOURCE_ID: str = 'volc.seedasr.sauc.duration'
     DOUBAO_ASR_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
+
+    # ── 豆包端到端实时语音大模型 ──
+    DOUBAO_REALTIME_RESOURCE_ID: str = 'volc.speech.dialog'
+    DOUBAO_REALTIME_APP_KEY: str = 'PlgvMymc7f3tQnJ6'
+    DOUBAO_REALTIME_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/realtime/dialogue'
 
     # ── 数据库 ──
     DATABASE_URL: str = 'sqlite+aiosqlite:///./echomuse.db'

@@ -20,6 +20,7 @@ from app.api import nova as api_nova
 from app.api import ws as api_ws
 from app.api import nova_ws as api_nova_ws
 from app.api import asr_ws as api_asr_ws
+from app.api import intent_flow as api_intent_flow
 
 setup_logging()
 logger = get_logger(__name__)
@@ -133,6 +134,7 @@ app.include_router(api_transcribe.router, prefix='/api', tags=['transcribe'])
 app.include_router(api_ai.router,         prefix='/api', tags=['ai'])
 app.include_router(api_projects.router,   prefix='/api', tags=['projects'])
 app.include_router(api_nova.router,       prefix='/api', tags=['nova'])
+app.include_router(api_intent_flow.router, prefix='/api', tags=['intent-flow'])
 app.include_router(api_ws.router)  # WebSocket 路由不需要 /api 前缀
 app.include_router(api_nova_ws.router, prefix='/ws')  # NOVA 实时语音 relay
 app.include_router(api_asr_ws.router, prefix='/ws')     # ASR 语音转写 relay

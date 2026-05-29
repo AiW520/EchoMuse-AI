@@ -18,7 +18,6 @@ from enum import Enum, auto
 from typing import Optional, Callable, Awaitable
 
 import websockets
-from websockets.asyncio.client import ClientConnection
 
 from app.core.config import settings
 
@@ -41,7 +40,7 @@ class DoubaoASRClient:
     def __init__(self):
         self.connect_id = str(uuid.uuid4())
         self.state = ASRSessionState.IDLE
-        self._ws: Optional[ClientConnection] = None
+        self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._receive_task: Optional[asyncio.Task] = None
         self._asr_callback: Optional[Callable[[str, bool], Awaitable[None]]] = None
         self._error_callback: Optional[Callable[[Exception], Awaitable[None]]] = None

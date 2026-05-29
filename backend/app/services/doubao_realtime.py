@@ -18,7 +18,6 @@ from enum import Enum, auto
 from typing import Optional, Callable, Awaitable
 
 import websockets
-from websockets.asyncio.client import ClientConnection
 
 from app.core.config import settings
 from app.services.doubao_protocol import (
@@ -102,7 +101,7 @@ class DoubaoRealtimeSession:
 
         # 内部状态
         self.state = SessionState.IDLE
-        self._ws: Optional[ClientConnection] = None
+        self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._receive_task: Optional[asyncio.Task] = None
         self._asr_buffer: str = ""  # 累积 ASR 文本
         self._auto_close_task: Optional[asyncio.Task] = None  # TTS 结束后的自动关闭任务
@@ -128,11 +127,11 @@ class DoubaoRealtimeSession:
         self.state = SessionState.CONNECTING
 
         app_id = settings.VOLC_APP_ID
-        access_key = settings.DOUBAO_API_KEY or settings.VOLCENGINE_API_KEY
+        access_key = settings.VOLC_API_KEY
 
         if not app_id or not access_key:
             self.state = SessionState.IDLE
-            raise ValueError("缺少 VOLC_APP_ID 或 DOUBAO_API_KEY，请在 .env 中配置")
+            raise ValueError("缺少 VOLC_APP_ID 或 VOLC_API_KEY，请在 .env 中配置")
 
         headers = {
             "X-Api-App-ID": app_id,
