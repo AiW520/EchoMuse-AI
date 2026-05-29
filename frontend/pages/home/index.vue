@@ -138,6 +138,7 @@ const greet = computed(() => {
 const recent = computed(() => store.projects.slice(0, 6))
 
 const quickActions = [
+  { key: 'scene',    title: '场景感知', desc: '位置 · 天气 · AI推荐',  icon: '🌍', color: 'linear-gradient(135deg,#5B6EF5,#8B5CF6)', url: '/pages/scene/index' },
   { key: 'analyze',  title: 'AI 分析',  desc: '项目可行性 / MVP',     icon: '🧠', color: 'linear-gradient(135deg,#38BDF8,#5B7CFF)', url: '/pages/workspace/index' },
   { key: 'generate', title: '内容生成', desc: '博客 / 小红书 / 口播',  icon: '✦',  color: 'linear-gradient(135deg,#A78BFA,#F472B6)', url: '/pages/workspace/index' },
   { key: 'image',    title: '图像生成', desc: '封面 / 海报 / 概念图',  icon: '🖼', color: 'linear-gradient(135deg,#F472B6,#FB923C)', url: '/pages/image/index' },

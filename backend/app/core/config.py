@@ -68,5 +68,9 @@ class Settings(BaseSettings):
     # ── 请求体大小限制 (字节) ──
     MAX_BODY_SIZE: int = 50 * 1024 * 1024  # 50MB（需大于最大文件上传 20MB）
 
+    # ── 高德地图 API ──
+    AMAP_API_KEY: str = ''
+    AMAP_SECURITY_CODE: str = ''
+
 
 settings = Settings()
