@@ -114,7 +114,7 @@ class DoubaoASRClient:
         resource_id: Optional[str] = None,
         ws_url: Optional[str] = None,
     ):
-        self.app_id = app_id or settings.VOLC_APP_ID
+        self.app_id = app_id or settings.DOUBAO_ASR_APP_ID or settings.VOLC_APP_ID
         self.access_key = access_key or settings.DOUBAO_ASR_API_KEY or settings.DOUBAO_API_KEY
         self.resource_id = resource_id or settings.DOUBAO_ASR_RESOURCE_ID
         self.ws_url = ws_url or settings.DOUBAO_ASR_WS_URL

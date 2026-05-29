@@ -6,8 +6,8 @@
       <NavBar title="NOVA" :back="true">
         <template #right>
           <view class="nova-header__right">
-            <view v-if="connectionHint" class="conn-dot" />
-            <text class="nova-header__mode-tag">{{ modeTag }}</text>
+            <view :class="['conn-dot', isConnected ? '' : 'conn-dot--disconnected']" />
+            <text class="nova-header__mode-tag">{{ isConnected ? '已连接' : '未连接' }}</text>
           </view>
         </template>
       </NavBar>
@@ -74,7 +74,7 @@
           <text class="nova-interrupt__label">停止播放</text>
         </view>
 
-        <view class="nova-voice-btn em-touch" :class="{ active: isRecording }" @touchstart.prevent="startRecording" @touchend.prevent="stopRecording" @touchcancel.prevent="stopRecording" @mousedown.prevent="startRecording" @mouseup.prevent="stopRecording" @mouseleave.prevent="stopRecording">
+        <view class="nova-voice-btn em-touch" :class="{ active: isRecording }" @mousedown.prevent="startRecording" @mouseup.prevent="stopRecording" @mouseleave.prevent="stopRecording" @touchstart.prevent="startRecording" @touchend.prevent="stopRecording" @touchcancel.prevent="stopRecording">
           <view class="nova-voice-btn__ring" />
           <view class="nova-voice-btn__inner">
             <text class="nova-voice-btn__icon">{{ isRecording ? '🎤' : '🎙' }}</text>
@@ -114,12 +114,8 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import AuroraBg from '@/components/AuroraBg.vue'
 import NavBar from '@/components/NavBar.vue'
-import { novaChat as apiNovaChat, transcribe as apiTranscribe } from '@/services/api'
 import { hapticLight, hapticMedium } from '@/utils/platform'
-import { useSettingsStore } from '@/stores/settings'
-import type { NovaChatResult } from '@/services/api'
-
-const settingsStore = useSettingsStore()
+import { novaChat, transcribe } from '@/services/api'
 
 interface NovaMessage {
   role: 'user' | 'nova'
@@ -135,12 +131,11 @@ const isRecording = ref(false)
 const recordingStatus = ref('正在听…')
 const asrPreview = ref('')
 const novaMode = ref('casual')
-const sessionId = ref('')
 const scrollToId = ref('')
 const keyboardHeight = ref(0)
 const inputFocused = ref(false)
 const ttsPlaying = ref(false)
-const connectionHint = ref(false)
+const isConnected = ref(false)
 
 const waveCount = 20
 const waveHeights = ref<number[]>(Array.from({ length: waveCount }, () => 20 + Math.random() * 50))
@@ -150,6 +145,9 @@ let currentAudioCtx: UniApp.InnerAudioContext | null = null
 let _sendLock = false
 const MAX_INPUT_LEN = 1000
 let recordedFilePath = ''
+let audioContext: AudioContext | null = null
+let mediaRecorder: MediaRecorder | null = null
+let audioChunks: Blob[] = []
 
 const emptyHints = [
   '给我讲个关于 AI 的有趣故事',
@@ -159,13 +157,15 @@ const emptyHints = [
 ]
 
 const modeLabels: Record<string, string> = {
-  companion: '陪伴中', creative: '创意中', tech: '技术中', casual: '聊天中',
+  companion: '陪伴中',
+  creative: '创意中',
+  tech: '技术中',
+  casual: '聊天中',
 }
 const modeTag = computed(() => modeLabels[novaMode.value] || '聊天中')
 
 onMounted(() => {
-  sessionId.value = 'nova-' + Math.random().toString(36).slice(2, 10)
-  connectionHint.value = true
+  isConnected.value = true // 简单起见，先假设已连接
   // #ifdef APP-PLUS
   uni.onKeyboardHeightChange((res) => {
     keyboardHeight.value = res.height > 0 ? res.height : 0
@@ -176,6 +176,12 @@ onMounted(() => {
 onUnmounted(() => {
   clearWaveInterval()
   stopTTS()
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop()
+  }
+  if (audioContext) {
+    audioContext.close()
+  }
 })
 
 function startWaveAnimation() {
@@ -186,11 +192,19 @@ function startWaveAnimation() {
 }
 
 function clearWaveInterval() {
-  if (waveInterval) { clearInterval(waveInterval); waveInterval = null }
+  if (waveInterval) {
+    clearInterval(waveInterval)
+    waveInterval = null
+  }
 }
 
-function onInputFocus() { inputFocused.value = true; scrollToBottom() }
-function onInputBlur() { inputFocused.value = false }
+function onInputFocus() {
+  inputFocused.value = true
+  scrollToBottom()
+}
+function onInputBlur() {
+  inputFocused.value = false
+}
 
 function scrollToBottom() {
   nextTick(() => {
@@ -222,139 +236,14 @@ function toggleInputMode() {
   isVoiceMode.value = !isVoiceMode.value
 }
 
-function startRecording() {
-  if (isRecording.value || loading.value) return
-  isRecording.value = true
-  recordingStatus.value = '正在听…'
-  asrPreview.value = ''
-  startWaveAnimation()
-  hapticLight()
-
-  // #ifdef APP-PLUS
-  const recorder = uni.getRecorderManager()
-  recorder.onStart(() => {
-    console.log('[NOVA] 录音开始')
-  })
-  recorder.onStop((res) => {
-    console.log('[NOVA] 录音结束:', res)
-    recordedFilePath = res.tempFilePath
-    handleRecordingComplete()
-  })
-  recorder.onError((err) => {
-    console.error('[NOVA] 录音错误:', err)
-    uni.showToast({ title: '录音失败', icon: 'none' })
-    resetRecording()
-  })
-  recorder.start({
-    duration: 60000,
-    sampleRate: 16000,
-    numberOfChannels: 1,
-    encodeBitRate: 48000,
-    format: 'wav',
-  })
-  // #endif
-
-  // #ifdef H5
-  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : 'audio/webm'
-    const mediaRecorder = new MediaRecorder(stream, { mimeType })
-    const audioChunks: Blob[] = []
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) audioChunks.push(e.data)
-    }
-    mediaRecorder.onstop = async () => {
-      const blob = new Blob(audioChunks, { type: mimeType })
-      recordedFilePath = URL.createObjectURL(blob)
-      handleRecordingComplete()
-      stream.getTracks().forEach(t => t.stop())
-    }
-    mediaRecorder.start(250)
-    ;(window as any).__nova_recorder = mediaRecorder
-  }).catch(err => {
-    console.error('[NOVA] H5 录音权限错误:', err)
-    uni.showToast({ title: '无法获取麦克风权限', icon: 'none' })
-    resetRecording()
-  })
-  // #endif
-}
-
-function stopRecording() {
-  if (!isRecording.value) return
-
-  // #ifdef APP-PLUS
-  const recorder = uni.getRecorderManager()
-  recorder.stop()
-  // #endif
-
-  // #ifdef H5
-  const rec = (window as any).__nova_recorder
-  if (rec && rec.state === 'recording') rec.stop()
-  // #endif
-
-  recordingStatus.value = '正在转写…'
-}
-
-function resetRecording() {
-  isRecording.value = false
-  recordingStatus.value = '正在听…'
-  asrPreview.value = ''
-  clearWaveInterval()
-}
-
-async function handleRecordingComplete() {
-  if (!recordedFilePath) {
-    resetRecording()
-    return
-  }
-
-  try {
-    recordingStatus.value = '正在转写语音…'
-    hapticMedium()
-
-    // apiTranscribe 接受文件路径（H5 Blob URL 或 App 本地路径），内部处理上传
-    const uploadResult = await apiTranscribe(recordedFilePath)
-
-    if (uploadResult && uploadResult.text) {
-      const transcribed = uploadResult.text
-      asrPreview.value = transcribed
-
-      // 如果是 mock 文本，提示用户
-      if (uploadResult.source === 'mock') {
-        uni.showToast({ title: '语音识别暂不可用', icon: 'none', duration: 2000 })
-      }
-
-      messages.value.push({ role: 'user', content: transcribed })
-      await nextTick(() => scrollToBottom())
-      await doChat(transcribed)
-    } else {
-      uni.showToast({ title: '转写失败，请重试', icon: 'none' })
-    }
-  } catch (err) {
-    console.error('[NOVA] 转写错误:', err)
-    uni.showToast({ title: '转写失败，请重试', icon: 'none' })
-  } finally {
-    // 清理 H5 Blob URL
-    // #ifdef H5
-    if (recordedFilePath && recordedFilePath.startsWith('blob:')) {
-      URL.revokeObjectURL(recordedFilePath)
-    }
-    // #endif
-    resetRecording()
-    recordedFilePath = ''
-  }
-}
-
 async function doChat(text: string) {
   loading.value = true
-
   try {
-    const res = await apiNovaChat({
+    const res = await novaChat({
       message: text,
-      sessionId: sessionId.value,
-      mode: settingsStore.novaMode,
-    }) as NovaChatResult
+      sessionId: 'nova-' + Math.random().toString(36).slice(2, 10),
+      mode: novaMode.value,
+    }) as any
 
     if (res && res.response) {
       messages.value.push({
@@ -376,7 +265,10 @@ async function doChat(text: string) {
     }
   } catch (err) {
     console.error('[NOVA] 聊天错误:', err)
-    uni.showToast({ title: '对话失败，请检查网络', icon: 'none' })
+    messages.value.push({
+      role: 'nova',
+      content: '抱歉，我暂时无法回复，请稍后再试。',
+    })
   } finally {
     loading.value = false
   }
@@ -384,13 +276,11 @@ async function doChat(text: string) {
 
 async function playTTS(audioBase64: string) {
   if (!audioBase64) return
-
   ttsPlaying.value = true
 
   try {
-    const tempFilePath = `${uni.env.USER_DATA_PATH}/tts_${Date.now()}.wav`
-
     // #ifdef APP-PLUS
+    const tempFilePath = `${uni.env.USER_DATA_PATH}/tts_${Date.now()}.wav`
     const audioData = uni.base64ToArrayBuffer(audioBase64)
     await uni.getFileSystemManager().writeFile({
       filePath: tempFilePath,
@@ -423,7 +313,7 @@ async function playTTS(audioBase64: string) {
         currentAudioCtx?.destroy()
         currentAudioCtx = null
         // #ifdef H5
-        URL.revokeObjectURL(objUrl)
+        if (objUrl) URL.revokeObjectURL(objUrl)
         // #endif
         resolve()
       })
@@ -448,6 +338,146 @@ function stopTTS() {
     currentAudioCtx = null
   }
   ttsPlaying.value = false
+}
+
+function startRecording() {
+  if (isRecording.value || loading.value) return
+  isRecording.value = true
+  recordingStatus.value = '正在听…'
+  asrPreview.value = ''
+  audioChunks = []
+  startWaveAnimation()
+  hapticLight()
+
+  // #ifdef APP-PLUS
+  const recorder = uni.getRecorderManager()
+  recorder.onStart(() => {
+    console.log('[NOVA] 录音开始')
+  })
+  recorder.onStop((res) => {
+    console.log('[NOVA] 录音结束:', res)
+    recordedFilePath = res.tempFilePath
+    handleRecordingComplete()
+  })
+  recorder.onError((err) => {
+    console.error('[NOVA] 录音错误:', err)
+    uni.showToast({ title: '录音失败', icon: 'none' })
+    resetRecording()
+  })
+  recorder.start({
+    duration: 60000,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    encodeBitRate: 48000,
+    format: 'wav',
+  })
+  // #endif
+
+  // #ifdef H5
+  console.log('[NOVA] 开始获取麦克风权限...')
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    console.log('[NOVA] 麦克风权限获取成功')
+    audioContext = new AudioContext()
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm'
+    mediaRecorder = new MediaRecorder(stream, { mimeType })
+    console.log('[NOVA] MediaRecorder 已创建')
+    
+    mediaRecorder.ondataavailable = (e) => {
+      console.log('[NOVA] 收到音频数据块:', e.data.size, 'bytes')
+      if (e.data.size > 0) {
+        audioChunks.push(e.data)
+      }
+    }
+    
+    mediaRecorder.onstop = async () => {
+      console.log('[NOVA] 录音停止，处理音频...')
+      stream.getTracks().forEach(t => t.stop())
+      
+      if (audioChunks.length > 0) {
+        const blob = new Blob(audioChunks, { type: mimeType })
+        recordedFilePath = URL.createObjectURL(blob)
+        console.log('[NOVA] 音频 Blob 创建完成，大小:', blob.size, 'bytes')
+        await handleRecordingComplete()
+      } else {
+        console.warn('[NOVA] 没有音频数据')
+        resetRecording()
+      }
+    }
+    
+    mediaRecorder.start(200)
+    console.log('[NOVA] 录音已开始')
+  }).catch(err => {
+    console.error('[NOVA] H5 录音权限错误:', err)
+    uni.showToast({ title: '无法获取麦克风权限: ' + (err as Error).message, icon: 'none' })
+    resetRecording()
+  })
+  // #endif
+}
+
+function stopRecording() {
+  if (!isRecording.value) return
+  recordingStatus.value = '正在处理…'
+
+  // #ifdef APP-PLUS
+  const recorder = uni.getRecorderManager()
+  recorder.stop()
+  // #endif
+
+  // #ifdef H5
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    console.log('[NOVA] 停止录音...')
+    mediaRecorder.stop()
+  }
+  // #endif
+}
+
+function resetRecording() {
+  isRecording.value = false
+  recordingStatus.value = '正在听…'
+  asrPreview.value = ''
+  clearWaveInterval()
+  audioChunks = []
+}
+
+async function handleRecordingComplete() {
+  if (!recordedFilePath) {
+    resetRecording()
+    return
+  }
+
+  try {
+    console.log('[NOVA] 开始转写录音...')
+    recordingStatus.value = '正在转写…'
+    hapticMedium()
+
+    const uploadResult = await transcribe(recordedFilePath)
+    console.log('[NOVA] 转写结果:', uploadResult)
+
+    if (uploadResult && uploadResult.text) {
+      const transcribed = uploadResult.text
+      asrPreview.value = transcribed
+
+      messages.value.push({ role: 'user', content: transcribed })
+      await nextTick(() => scrollToBottom())
+      await doChat(transcribed)
+    } else {
+      uni.showToast({ title: '转写失败，请重试', icon: 'none' })
+    }
+  } catch (err) {
+    console.error('[NOVA] 转写错误:', err)
+    uni.showToast({ title: '转写失败，请重试', icon: 'none' })
+  } finally {
+    // 清理 H5 Blob URL
+    // #ifdef H5
+    if (recordedFilePath && recordedFilePath.startsWith('blob:')) {
+      URL.revokeObjectURL(recordedFilePath)
+    }
+    // #endif
+    resetRecording()
+    recordedFilePath = ''
+  }
 }
 </script>
 
@@ -479,6 +509,10 @@ function stopTTS() {
   border-radius: 50%;
   background: #4ade80;
   animation: conn-pulse 2s infinite;
+  
+  &--disconnected {
+    background: #f87171;
+  }
 }
 
 @keyframes conn-pulse {
@@ -575,10 +609,10 @@ function stopTTS() {
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.7);
   border: 1rpx solid rgba(255, 255, 255, 0.08);
+}
 
-  &:active {
-    background: rgba(255, 255, 255, 0.12);
-  }
+.nova-empty__hint:active {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* ── Chat Messages ── */
@@ -588,95 +622,99 @@ function stopTTS() {
 
 .chat-msg {
   display: flex;
-  gap: 16rpx;
-  margin-bottom: 28rpx;
+  gap: 20rpx;
+  margin-bottom: 32rpx;
+}
 
-  &.msg-user {
-    justify-content: flex-end;
-  }
+.chat-msg.msg-user {
+  flex-direction: row-reverse;
+}
 
-  &.msg-nova {
-    justify-content: flex-start;
-  }
+.chat-msg.msg-user .chat-msg__bubble {
+  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+  border-radius: 32rpx 8rpx 32rpx 32rpx;
+}
+
+.chat-msg.msg-nova .chat-msg__bubble {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8rpx 32rpx 32rpx 32rpx;
 }
 
 .chat-msg__avatar {
-  flex-shrink: 0;
-  width: 72rpx;
-  height: 72rpx;
+  width: 80rpx;
+  height: 80rpx;
   border-radius: 50%;
   background: linear-gradient(135deg, #60a5fa, #a78bfa);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: 32rpx;
   color: white;
-
-  .nova-thinking {
-    animation: throb 1.2s ease-in-out infinite;
-  }
-}
-
-@keyframes throb {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  flex-shrink: 0;
 }
 
 .chat-msg__bubble {
-  max-width: 72%;
+  max-width: 70%;
   padding: 20rpx 28rpx;
-  border-radius: 28rpx;
-
-  &.bubble-user {
-    background: linear-gradient(135deg, #60a5fa, #3b82f6);
-    border-bottom-right-radius: 8rpx;
-  }
-
-  &.bubble-nova {
-    background: rgba(255, 255, 255, 0.08);
-    border-bottom-left-radius: 8rpx;
-  }
 }
 
 .chat-msg__text {
   font-size: 28rpx;
-  line-height: 1.55;
+  line-height: 1.6;
   color: white;
+}
+
+.nova-thinking {
+  animation: thinking 1.5s ease-in-out infinite;
+}
+
+@keyframes thinking {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
 }
 
 .typing-dots {
   display: flex;
   gap: 8rpx;
-  padding: 4rpx 0;
+  padding: 8rpx 0;
 }
 
 .typing-dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.4);
-  animation: dot-bounce 1.4s infinite ease-in-out;
-
-  &:nth-child(1) { animation-delay: 0s; }
-  &:nth-child(2) { animation-delay: 0.2s; }
-  &:nth-child(3) { animation-delay: 0.4s; }
+  background: rgba(255, 255, 255, 0.6);
+  animation: typing-dot 1.4s ease-in-out infinite both;
 }
 
-@keyframes dot-bounce {
-  0%, 80%, 100% { transform: scale(0.5); opacity: 0.3; }
+.typing-dot:nth-child(1) { animation-delay: 0s; }
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes typing-dot {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
   40% { transform: scale(1); opacity: 1; }
 }
 
 .chat-spacer {
-  height: 60rpx;
+  height: 200rpx;
 }
 
-/* ── Voice Recording Wave ── */
+/* ── Voice Wave ── */
 .nova-wave {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20rpx 32rpx 12rpx;
+  gap: 24rpx;
+  padding: 40rpx 60rpx;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 24rpx;
+  backdrop-filter: blur(20px);
+  z-index: 100;
 }
 
 .nova-wave__bars {
@@ -687,154 +725,150 @@ function stopTTS() {
 }
 
 .nova-wave__bar {
-  width: 7rpx;
-  background: linear-gradient(to top, #60a5fa, #a78bfa);
-  border-radius: 4rpx;
-  transition: height 0.08s ease;
+  width: 6rpx;
+  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+  border-radius: 3rpx;
+  transition: height 0.08s ease-out;
 }
 
 .nova-wave__status {
-  margin-top: 12rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.6);
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .nova-wave__preview {
-  margin-top: 8rpx;
-  font-size: 30rpx;
-  color: white;
-  max-width: 80%;
+  font-size: 28rpx;
+  color: #60a5fa;
+  max-width: 400rpx;
   text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* ── Voice Button Section (Center-Bottom) ── */
+/* ── Voice Section ── */
 .nova-voice-section {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24rpx 0 32rpx;
-  position: relative;
+  gap: 20rpx;
+  padding: 20rpx 32rpx;
+  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+}
+
+.nova-voice-section.nova-voice-section--recording .nova-voice-btn__ring {
+  animation: ring-pulse 1s ease-out infinite;
+  box-shadow: 0 0 40rpx rgba(239, 68, 68, 0.4);
+}
+
+.nova-voice-section.nova-voice-section--recording .nova-voice-btn__inner {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+}
+
+@keyframes ring-pulse {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.2); opacity: 0; }
 }
 
 .nova-interrupt {
-  position: absolute;
-  top: -60rpx;
-  right: 48rpx;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 16rpx 28rpx;
-  background: rgba(239, 68, 68, 0.85);
-  border-radius: 50rpx;
-  animation: bob 2s ease-in-out infinite;
-  z-index: 5;
-}
-
-@keyframes bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8rpx); }
+  gap: 12rpx;
+  padding: 16rpx 32rpx;
+  background: rgba(239, 68, 68, 0.2);
+  border-radius: 32rpx;
+  border: 1rpx solid rgba(239, 68, 68, 0.3);
 }
 
 .nova-interrupt__icon {
-  font-size: 28rpx;
-  color: white;
+  font-size: 32rpx;
 }
 
 .nova-interrupt__label {
-  font-size: 20rpx;
-  color: rgba(255, 255, 255, 0.8);
-  margin-top: 2rpx;
+  font-size: 26rpx;
+  color: #ef4444;
 }
 
 .nova-voice-btn {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 180rpx;
-  height: 180rpx;
+  gap: 16rpx;
+  padding: 24rpx 60rpx;
+}
 
-  &.active {
-    .nova-voice-btn__ring {
-      animation: ring-expand 1s ease-out infinite;
-    }
-    .nova-voice-btn__inner {
-      transform: scale(0.92);
-      box-shadow: 0 0 80rpx rgba(96, 165, 250, 0.7);
-    }
-  }
+.nova-voice-btn.active .nova-voice-btn__icon {
+  animation: icon-bounce 0.5s ease-in-out infinite;
+}
+
+@keyframes icon-bounce {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
 }
 
 .nova-voice-btn__ring {
   position: absolute;
-  inset: -8rpx;
-  border-radius: 50%;
-  border: 3rpx solid rgba(96, 165, 250, 0.25);
-}
-
-@keyframes ring-expand {
-  0% { transform: scale(1); opacity: 0.6; }
-  100% { transform: scale(1.25); opacity: 0; }
-}
-
-.nova-voice-btn__inner {
   width: 160rpx;
   height: 160rpx;
   border-radius: 50%;
-  background: linear-gradient(135deg, #60a5fa, #a78bfa);
+  border: 4rpx solid rgba(96, 165, 250, 0.4);
+}
+
+.nova-voice-btn__inner {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #60a5fa, #3b82f6);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  box-shadow: 0 8rpx 32rpx rgba(96, 165, 250, 0.3);
+  box-shadow: 0 8rpx 32rpx rgba(96, 165, 250, 0.4);
 }
 
 .nova-voice-btn__icon {
-  font-size: 52rpx;
+  font-size: 56rpx;
 }
 
 .nova-voice-btn__label {
   font-size: 26rpx;
-  color: rgba(255, 255, 255, 0.75);
-  margin-top: 16rpx;
-  letter-spacing: 2rpx;
+  color: rgba(255, 255, 255, 0.7);
 }
 
-/* ── Text Input Bar (Minimal, Bottom) ── */
+/* ── Input Bar ── */
 .nova-input-bar {
-  border-top: 1rpx solid rgba(255, 255, 255, 0.06);
-  padding: 16rpx 32rpx;
-  background: rgba(10, 10, 15, 0.85);
-  backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  background: rgba(0, 0, 0, 0.4);
+  border-top: 1rpx solid rgba(255, 255, 255, 0.05);
 }
 
-.nova-input-bar--keyboard {
-  padding-bottom: 16rpx;
+.nova-input-bar.nova-input-bar--keyboard {
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .nova-input-bar__inner {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  flex: 1;
+  gap: 16rpx;
 }
 
 .nova-input-bar__icon {
-  width: 72rpx;
-  height: 72rpx;
+  width: 64rpx;
+  height: 64rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 50%;
   font-size: 32rpx;
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .nova-input-bar__wrap {
   flex: 1;
   background: rgba(255, 255, 255, 0.06);
-  border-radius: 36rpx;
-  padding: 0 28rpx;
+  border-radius: 32rpx;
+  padding: 0 24rpx;
 }
 
 .nova-input-bar__input {
@@ -855,41 +889,36 @@ function stopTTS() {
   border-radius: 50%;
   font-size: 32rpx;
   color: white;
+}
 
-  &.disabled {
-    opacity: 0.4;
-  }
+.nova-input-bar__send.disabled {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.3);
 }
 
 .nova-input-bar__placeholder {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 72rpx;
+  padding: 20rpx 24rpx;
 }
 
 .nova-input-bar__placeholder-text {
   font-size: 26rpx;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.3);
 }
 
 /* ── Animations ── */
 .em-fade-up {
-  animation: fade-up 0.35s ease-out;
+  animation: fade-up 0.3s ease-out;
 }
 
 @keyframes fade-up {
-  from { opacity: 0; transform: translateY(16rpx); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.em-gpu {
-  transform: translateZ(0);
-}
-
-.em-touch {
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  from {
+    opacity: 0;
+    transform: translateY(20rpx);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 </style>

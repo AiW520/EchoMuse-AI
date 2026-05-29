@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     VOLC_ASR_CLUSTER: str = 'volcengine_streaming_common'
 
     # ── 豆包流式语音识别 API (ASR) ──
+    DOUBAO_ASR_APP_ID: str = ''
     DOUBAO_ASR_API_KEY: str = ''
     DOUBAO_ASR_RESOURCE_ID: str = 'volc.seedasr.sauc.duration'
     DOUBAO_ASR_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
