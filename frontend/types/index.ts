@@ -8,7 +8,7 @@ export interface TranscriptSegment {
 }
 
 /** 转写来源标识 */
-export type TranscribeSource = 'whisper' | 'llm_simulated' | 'mock'
+export type TranscribeSource = 'doubao_asr' | 'whisper' | 'llm_simulated' | 'mock'
 
 /** 转写完整响应 */
 export interface TranscribeResult {

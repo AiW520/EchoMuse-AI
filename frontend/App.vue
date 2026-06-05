@@ -1,6 +1,7 @@
 <script lang="ts">
 import { bleManager } from '@/services/ble'
 import { initNetworkMonitor } from '@/utils/network'
+import { ttsService } from '@/services/tts'
 
 export default {
   onLaunch() {
@@ -34,6 +35,9 @@ export default {
 
     // 非阻塞初始化 BLE
     bleManager.init().catch(() => {})
+
+    // 初始化 TTS 服务
+    ttsService.init()
   },
 
   onShow() {

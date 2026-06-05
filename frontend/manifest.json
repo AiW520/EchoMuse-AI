@@ -57,7 +57,14 @@
                 "UIBackgroundModes": ["audio"],
                 "idfa": false
             },
-            "sdkConfigs": {}
+            "sdkConfigs": {
+                "maps": {
+                    "amap": {
+                        "apiKey": "345d7220e98259fb57e9b8961f7686d3",
+                        "securityJsCode": ""
+                    }
+                }
+            }
         },
         "darkmode": true,
         "safearea": {

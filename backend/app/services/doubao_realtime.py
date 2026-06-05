@@ -18,7 +18,6 @@ from enum import Enum, auto
 from typing import Optional, Callable, Awaitable
 
 import websockets
-from websockets.asyncio.client import ClientConnection
 
 from app.core.config import settings
 from app.services.doubao_protocol import (
@@ -102,7 +101,7 @@ class DoubaoRealtimeSession:
 
         # 内部状态
         self.state = SessionState.IDLE
-        self._ws: Optional[ClientConnection] = None
+        self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._receive_task: Optional[asyncio.Task] = None
         self._asr_buffer: str = ""  # 累积 ASR 文本
         self._auto_close_task: Optional[asyncio.Task] = None  # TTS 结束后的自动关闭任务
@@ -127,12 +126,12 @@ class DoubaoRealtimeSession:
 
         self.state = SessionState.CONNECTING
 
-        app_id = settings.VOLC_APP_ID
-        access_key = settings.DOUBAO_API_KEY or settings.VOLCENGINE_API_KEY
+        app_id = settings.DOUBAO_REALTIME_APP_ID
+        access_key = settings.DOUBAO_REALTIME_ACCESS_KEY
 
         if not app_id or not access_key:
             self.state = SessionState.IDLE
-            raise ValueError("缺少 VOLC_APP_ID 或 DOUBAO_API_KEY，请在 .env 中配置")
+            raise ValueError("缺少 DOUBAO_REALTIME_APP_ID 或 DOUBAO_REALTIME_ACCESS_KEY，请在 .env 中配置")
 
         headers = {
             "X-Api-App-ID": app_id,
@@ -144,7 +143,12 @@ class DoubaoRealtimeSession:
 
         logger.info("连接豆包 Realtime API... app_id=%s", app_id)
 
-        self._ws = await websockets.connect(DOUBAO_WS_URL, additional_headers=headers)
+        try:
+            self._ws = await websockets.connect(DOUBAO_WS_URL, additional_headers=headers)
+        except TypeError as exc:
+            if "additional_headers" not in str(exc):
+                raise
+            self._ws = await websockets.connect(DOUBAO_WS_URL, extra_headers=headers)
 
         # 先启动接收循环（单 reader 模式，避免并发 recv 竞态）
         self._event_waiter: asyncio.Event | None = None
@@ -157,7 +161,15 @@ class DoubaoRealtimeSession:
 
         # Wait for ConnectionStarted (event 50)
         frame = await self._wait_for_event(50, timeout=10.0)
-        logger.info("Connection started: %s", frame_to_json(frame))
+        
+        # 安全地尝试解析 JSON
+        try:
+            frame_json = frame_to_json(frame)
+            logger.info("Connection started: %s", frame_json)
+        except Exception as e:
+            logger.warning("Failed to parse frame as JSON: %s", e)
+            logger.debug("Raw payload: %s", frame.payload[:100] if frame.payload else None)
+        
         self.state = SessionState.CONNECTED
 
     async def _wait_for_event(self, event_id: int, timeout: float = 15.0) -> Frame:
@@ -195,7 +207,7 @@ class DoubaoRealtimeSession:
             "dialog_id": "",
             "asr": {
                 "audio_info": {
-                    "format": "pcm",
+                    "format": "pcm",  # 前端发送原始 PCM 数据
                     "sample_rate": PCM_SAMPLE_RATE,
                     "channel": PCM_CHANNELS,
                 },
@@ -207,7 +219,7 @@ class DoubaoRealtimeSession:
                 "speaker": self.speaker,
                 "audio_config": {
                     "channel": 1,
-                    "format": "pcm_s16le",  # 16bit PCM，移动端 InnerAudioContext 兼容性更好
+                    "format": "pcm_s16le",
                     "sample_rate": 24000,
                 },
                 "extra": {},
@@ -228,11 +240,12 @@ class DoubaoRealtimeSession:
         logger.info("StartSession sent, session=%s", self.session_id)
 
         try:
-            frame = await self._wait_for_event(101, timeout=10.0)
+            frame = await self._wait_for_event(150, timeout=10.0)  # 从测试输出看是150
             logger.info("Session created: %s", frame_to_json(frame))
         except TimeoutError:
             logger.warning("SessionCreated 超时，但可能已建立")
 
+        # 不管有没有超时都进入活跃状态，因为从测试看服务端会返回数据
         self.state = SessionState.SESSION_ACTIVE
         if self.on_session_created:
             await self.on_session_created()

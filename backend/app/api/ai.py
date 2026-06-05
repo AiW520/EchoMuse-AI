@@ -117,18 +117,33 @@ async def auto_pipeline(req: AnalyzeReq):
     has_blog = 'blog' in intents
     has_analysis = 'analysis' in intents
     has_image = 'image' in intents
+    has_video = 'video' in intents
+    has_music = 'music' in intents
+    has_ppt = 'ppt' in intents
 
-    # 2a. AI 分析（analysis 意图必做，blog 意图也做以提供上下文）
-    if has_analysis or has_blog:
+    # 2a. AI 分析（analysis/blog/video/music/ppt 意图都做以提供上下文）
+    if has_analysis or has_blog or has_video or has_music or has_ppt:
         tasks['analysis'] = asyncio.create_task(_run_analysis(text))
 
     # 2b. 内容生成（blog 意图必做）
     if has_blog:
         tasks['content'] = asyncio.create_task(_run_auto_content(text, None))
 
-    # 2c. 图像生成（image 意图必做；blog/analysis 也附带生成封面）
+    # 2c. 图像生成（image/blog/analysis 意图）
     if has_image or has_blog or has_analysis:
         tasks['images'] = asyncio.create_task(_run_auto_images(text, 2))
+
+    # 2d. 视频方案生成（video 意图）
+    if has_video:
+        tasks['video'] = asyncio.create_task(_run_video_plan(text))
+
+    # 2e. 音乐方案生成（music 意图）
+    if has_music:
+        tasks['music'] = asyncio.create_task(_run_music_plan(text))
+
+    # 2f. PPT 大纲生成（ppt 意图）
+    if has_ppt:
+        tasks['ppt'] = asyncio.create_task(_run_ppt_plan(text))
 
     # 等待并收集所有结果
     results: dict[str, any] = {}
@@ -156,6 +171,9 @@ async def auto_pipeline(req: AnalyzeReq):
         'analysis': results.get('analysis'),
         'content': results.get('content'),
         'images': results.get('images'),
+        'video': results.get('video'),
+        'music': results.get('music'),
+        'ppt': results.get('ppt'),
         'elapsed_ms': int(elapsed * 1000),
         'created_at': int(time.time() * 1000),
     })
@@ -206,4 +224,61 @@ async def _run_auto_images(text: str, count: int) -> dict | None:
     return {
         'prompt': prompt,
         'images': images,
+    }
+
+
+async def _run_video_plan(text: str) -> dict | None:
+    """视频方案生成 —— LLM 生成脚本和参数建议。"""
+    prompt = (
+        f'请根据以下创意主题，生成一个短视频的创作方案，用 JSON 格式返回：\n'
+        f'{{"title":"视频标题","script":"完整的视频脚本（含分镜描述和配音文案）",'
+        f'"style":"cinematic/anime/realistic/minimal","duration":8,"image_prompt":"英文AI生图Prompt"}}\n\n'
+        f'用户创意：{text[:600]}'
+    )
+    msgs = [{'role': 'user', 'content': prompt}]
+    try:
+        data = await llm.chat_json(msgs, temperature=0.8)
+    except Exception:
+        raw = await llm.chat(msgs, temperature=0.8)
+        title = raw.splitlines()[0].lstrip('#').strip() if raw else '视频创作方案'
+        return {'title': title, 'script': raw, 'style': 'cinematic', 'duration': 8, 'prompt': text[:200],
+                'generated_at': int(time.time() * 1000)}
+    return {**data, 'generated_at': int(time.time() * 1000)}
+
+
+async def _run_music_plan(text: str) -> dict | None:
+    """音乐方案生成 —— LLM 生成音乐创作建议。"""
+    prompt = (
+        f'请根据以下创意主题，设计一个AI音乐生成方案，用 JSON 格式返回：\n'
+        f'{{"title":"音乐标题","description":"创作说明","style":"cinematic/ambient/electronic/lofi/classical",'
+        f'"mood":"情绪基调","duration":60,"music_prompt":"英文AI音乐生成Prompt"}}\n\n'
+        f'用户创意：{text[:600]}'
+    )
+    msgs = [{'role': 'user', 'content': prompt}]
+    try:
+        data = await llm.chat_json(msgs, temperature=0.8)
+    except Exception:
+        raw = await llm.chat(msgs, temperature=0.8)
+        title = raw.splitlines()[0].lstrip('#').strip() if raw else '音乐创作方案'
+        return {'title': title, 'description': raw, 'style': 'ambient', 'mood': '平和', 'duration': 60,
+                'prompt': text[:200], 'generated_at': int(time.time() * 1000)}
+    return {**data, 'generated_at': int(time.time() * 1000)}
+
+
+async def _run_ppt_plan(text: str) -> dict | None:
+    """PPT 大纲生成 —— LLM 生成演示文稿结构。"""
+    prompt = (
+        f'请生成一份 8 页的演示文稿大纲，用 Markdown 格式输出：\n'
+        f'- 每页以 ## 开头，含标题和 3-5 个要点\n'
+        f'- 结构：封面 → 背景 → 方案 → 优势 → 路线图 → 资源 → 总结\n'
+        f'演讲主题：{text[:400]}'
+    )
+    msgs = [{'role': 'user', 'content': prompt}]
+    raw = await llm.chat(msgs, temperature=0.7)
+    title = raw.splitlines()[0].lstrip('#').strip() if raw else 'PPT大纲'
+    return {
+        'title': title,
+        'markdown': raw,
+        'pages': 8,
+        'generated_at': int(time.time() * 1000),
     }

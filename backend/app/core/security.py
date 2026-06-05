@@ -242,6 +242,7 @@ async def cleanup_old_files(max_age_hours: float = 24.0) -> int:
     dirs = [
         base / "uploads",
         base / "uploads" / "nova_tts",
+        base / "static" / "tts",
     ]
 
     removed = 0

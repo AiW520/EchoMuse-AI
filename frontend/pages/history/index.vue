@@ -143,6 +143,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import AuroraBg from '@/components/AuroraBg.vue'
 import NavBar from '@/components/NavBar.vue'
 import GlassCard from '@/components/GlassCard.vue'
@@ -221,6 +222,10 @@ onMounted(() => {
   if (q?.id) {
     setTimeout(() => open(q.id), 200)
   }
+})
+
+onShow(() => {
+  store.loadProjects()
 })
 </script>
 

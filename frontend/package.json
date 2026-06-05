@@ -24,6 +24,7 @@
     "@dcloudio/uni-automator": "3.0.0-alpha-1000920260525733",
     "@dcloudio/uni-cli-shared": "3.0.0-alpha-1000920260525733",
     "@dcloudio/uni-stacktracey": "3.0.0-alpha-1000920260525733",
+    "@dcloudio/uni-uts-v1": "^3.0.0-alpha-1000920260525733",
     "@dcloudio/vite-plugin-uni": "3.0.0-alpha-1000920260525733",
     "@types/node": "^20.11.30",
     "cross-env": "^7.0.3",

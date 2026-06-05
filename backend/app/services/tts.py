@@ -4,6 +4,10 @@
 """
 from __future__ import annotations
 
+import asyncio
+import os
+import platform
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -16,6 +20,11 @@ logger = get_logger(__name__)
 
 AUDIO_DIR = Path(__file__).resolve().parent.parent.parent / "uploads" / "nova_tts"
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+MAX_TTS_TEXT_LENGTH = 1200
+TTS_SYNTH_CONCURRENCY = 2
+_tts_semaphore = asyncio.Semaphore(TTS_SYNTH_CONCURRENCY)
+SAPI_TTS_CONCURRENCY = 1
+_sapi_semaphore = asyncio.Semaphore(SAPI_TTS_CONCURRENCY)
 
 # ─────────────────────── 豆包 TTS 语音角色 ───────────────────────
 
@@ -64,6 +73,23 @@ def _get_doubao_voice(mode: str) -> dict:
 
 def _get_edge_voice(mode: str) -> dict:
     return EDGE_VOICES.get(mode, EDGE_VOICES[DEFAULT_VOICE])
+
+
+def _apply_voice_adjustments(voice_cfg: dict, rate: float | None = None, pitch: float | None = None) -> dict:
+    cfg = dict(voice_cfg)
+    if rate is not None:
+        safe_rate = max(0.5, min(rate, 1.5))
+        if "speed" in cfg:
+            cfg["speed"] = max(0.5, min(cfg.get("speed", 1.0) * safe_rate, 1.5))
+        else:
+            cfg["rate"] = f"{int((safe_rate - 1.0) * 100):+d}%"
+    if pitch is not None:
+        safe_pitch = max(0.5, min(pitch, 1.5))
+        if "pitch" in cfg and isinstance(cfg.get("pitch"), (int, float)):
+            cfg["pitch"] = max(-0.5, min(cfg.get("pitch", 0.0) + (safe_pitch - 1.0), 0.5))
+        else:
+            cfg["pitch"] = f"{int((safe_pitch - 1.0) * 10):+d}Hz"
+    return cfg
 
 
 # ─────────────────────── 豆包 TTS ───────────────────────
@@ -169,9 +195,80 @@ async def _edge_tts(text: str, voice_cfg: dict) -> bytes | None:
         return None
 
 
+async def windows_sapi_tts(text: str, rate: float | None = None) -> bytes | None:
+    """Windows 本地 SAPI 兜底合成，网络 TTS 不可用时仍返回 WAV 音频。"""
+    if platform.system().lower() != "windows":
+        return None
+
+    fd, output_path = tempfile.mkstemp(prefix="echomuse_tts_", suffix=".wav")
+    os.close(fd)
+    script = r"""
+Add-Type -AssemblyName System.Speech
+$text = $env:ECHOMUSE_TTS_TEXT
+$out = $env:ECHOMUSE_TTS_OUTPUT
+$rate = [int]$env:ECHOMUSE_TTS_RATE
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+  $voice = $synth.GetInstalledVoices() |
+    Where-Object {
+      $_.Enabled -and (
+        $_.VoiceInfo.Culture.Name -like 'zh*' -or
+        $_.VoiceInfo.Name -match 'Chinese|Huihui|Kangkang|Yaoyao'
+      )
+    } |
+    Select-Object -First 1
+  if ($voice) { $synth.SelectVoice($voice.VoiceInfo.Name) }
+} catch {}
+$synth.Rate = $rate
+$synth.SetOutputToWaveFile($out)
+$synth.Speak($text)
+$synth.Dispose()
+"""
+    safe_rate = max(0.5, min(rate or 1.0, 1.5))
+    sapi_rate = str(max(-10, min(10, int((safe_rate - 1.0) * 10))))
+    env = os.environ.copy()
+    env.update({
+        "ECHOMUSE_TTS_TEXT": text,
+        "ECHOMUSE_TTS_OUTPUT": output_path,
+        "ECHOMUSE_TTS_RATE": sapi_rate,
+    })
+
+    try:
+      async with _sapi_semaphore:
+        proc = await asyncio.create_subprocess_exec(
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=env,
+        )
+        _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=12)
+        if proc.returncode != 0:
+            logger.warning("Windows SAPI TTS 失败 | code=%s err=%s", proc.returncode, stderr.decode(errors="ignore")[:300])
+            return None
+        audio = await asyncio.to_thread(Path(output_path).read_bytes)
+        if len(audio) <= 1024:
+            logger.warning("Windows SAPI TTS 返回空音频")
+            return None
+        logger.info("Windows SAPI TTS ✅ | size=%d", len(audio))
+        return audio
+    except Exception:
+        logger.exception("Windows SAPI TTS 合成失败")
+        return None
+    finally:
+        try:
+            Path(output_path).unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
 # ─────────────────────── 统一入口 ───────────────────────
 
-async def synthesize(text: str, mode: str = "casual") -> bytes:
+async def synthesize(text: str, mode: str = "casual", rate: float | None = None, pitch: float | None = None) -> bytes:
     """文本 → 语音（豆包优先，Edge-TTS 回退）。
 
     Args:
@@ -184,22 +281,28 @@ async def synthesize(text: str, mode: str = "casual") -> bytes:
     clean = _clean_for_tts(text)
     if not clean:
         return b""
+    if len(clean) > MAX_TTS_TEXT_LENGTH:
+        clean = clean[:MAX_TTS_TEXT_LENGTH] + "。后续内容请在页面查看。"
 
     logger.info("TTS 合成 | mode=%s len=%d text=%.40s...", mode, len(clean), clean)
 
-    # 1) 尝试豆包 TTS
-    doubao_cfg = _get_doubao_voice(mode)
-    result = await _doubao_tts(clean, doubao_cfg)
-    if result:
-        _save_to_disk(result)
-        return result
+    async with _tts_semaphore:
+        # 1) 尝试豆包 TTS
+        doubao_cfg = _apply_voice_adjustments(_get_doubao_voice(mode), rate, pitch)
+        result = await _doubao_tts(clean, doubao_cfg)
+        if result:
+            return result
 
-    # 2) 回退 Edge-TTS
-    edge_cfg = _get_edge_voice(mode)
-    result = await _edge_tts(clean, edge_cfg)
-    if result:
-        _save_to_disk(result)
-        return result
+        # 2) 回退 Edge-TTS
+        edge_cfg = _apply_voice_adjustments(_get_edge_voice(mode), rate, pitch)
+        result = await _edge_tts(clean, edge_cfg)
+        if result:
+            return result
+
+        # 3) Windows 本地离线兜底
+        result = await windows_sapi_tts(clean, rate)
+        if result:
+            return result
 
     return b""
 

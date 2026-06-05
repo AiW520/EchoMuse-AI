@@ -18,7 +18,6 @@ from enum import Enum, auto
 from typing import Optional, Callable, Awaitable
 
 import websockets
-from websockets.asyncio.client import ClientConnection
 
 from app.core.config import settings
 
@@ -41,7 +40,7 @@ class DoubaoASRClient:
     def __init__(self):
         self.connect_id = str(uuid.uuid4())
         self.state = ASRSessionState.IDLE
-        self._ws: Optional[ClientConnection] = None
+        self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._receive_task: Optional[asyncio.Task] = None
         self._asr_callback: Optional[Callable[[str, bool], Awaitable[None]]] = None
         self._error_callback: Optional[Callable[[Exception], Awaitable[None]]] = None
@@ -61,17 +60,17 @@ class DoubaoASRClient:
             return
 
         self.state = ASRSessionState.CONNECTING
-        app_id = settings.VOLC_APP_ID
-        access_key = settings.DOUBAO_API_KEY or settings.VOLCENGINE_API_KEY
+        app_id = settings.DOUBAO_ASR_APP_ID or settings.VOLC_APP_ID
+        access_key = settings.DOUBAO_ASR_API_KEY or settings.DOUBAO_API_KEY or settings.VOLCENGINE_API_KEY
 
         if not app_id or not access_key:
             self.state = ASRSessionState.IDLE
-            raise ValueError("缺少 VOLC_APP_ID 或 DOUBAO_API_KEY")
+            raise ValueError("缺少 DOUBAO_ASR_APP_ID 或 DOUBAO_ASR_API_KEY")
 
         headers = {
             "X-Api-App-Key": str(app_id),
             "X-Api-Access-Key": access_key,
-            "X-Api-Resource-Id": DOUBAO_ASR_RESOURCE_ID,
+            "X-Api-Resource-Id": settings.DOUBAO_ASR_RESOURCE_ID,
             "X-Api-Connect-Id": self.connect_id,
             "X-Api-Request-Id": str(uuid.uuid4()),
             "X-Api-Sequence": "-1",
@@ -79,7 +78,12 @@ class DoubaoASRClient:
 
         logger.info("连接豆包 ASR API... app_id=%s", app_id)
 
-        self._ws = await websockets.connect(DOUBAO_ASR_URL, additional_headers=headers)
+        try:
+            self._ws = await websockets.connect(settings.DOUBAO_ASR_WS_URL, additional_headers=headers)
+        except TypeError as exc:
+            if "additional_headers" not in str(exc):
+                raise
+            self._ws = await websockets.connect(settings.DOUBAO_ASR_WS_URL, extra_headers=headers)
         self._receive_task = asyncio.create_task(self._receive_loop())
         self.state = ASRSessionState.CONNECTED
 

@@ -127,6 +127,44 @@
           "softinputMode": "adjustResize"
         }
       }
+    },
+    {
+      "path": "pages/scene/index",
+      "style": {
+        "navigationBarTitleText": "AI 场景感知",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
+      "path": "pages/scene/map",
+      "style": {
+        "navigationBarTitleText": "周边地图",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/plans/index",
+      "style": {
+        "navigationBarTitleText": "每日定点规划",
+        "navigationStyle": "custom",
+        "backgroundColor": "#0A0A14",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none",
+          "softinputMode": "adjustResize"
+        }
+      }
     }
   ],
   "globalStyle": {

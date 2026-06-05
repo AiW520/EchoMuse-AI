@@ -171,40 +171,7 @@ export class BleVoiceService {
 
     try {
       const project = useProjectStore()
-      project.startNewSession()
-      project.pipelineStep.value = 'transcribing'
-      // 直接设置文本（无需转写）
-      project.setInputMode('voice') // keep voice mode context
-      project.appendSegment({ text: commandText })
-      project.pipelineStep.value = 'intent'
-
-      // 运行自动管线
-      const result = await api.autoPipeline(commandText)
-
-      // 填充结果
-      project.pipelineIntents.value = result.intents
-      project.pipelineSummary.value = result.summary
-      project.pipelineTitle.value = result.title
-      project.pipelineStep.value = 'analyzing'
-
-      if (result.analysis) project.analysis.value = result.analysis
-      if (result.content) project.contents.value = [result.content]
-      project.pipelineStep.value = 'generating'
-
-      if (result.images?.images?.length) {
-        const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-        project.images.value = result.images.images.map((img, i) => ({
-          id: img.id || uid(),
-          prompt: result.images!.prompt || img.prompt || '',
-          url: img.url,
-          width: img.width || 1024,
-          height: img.height || 1024,
-          created_at: img.created_at || Date.now() + i,
-        }))
-      }
-
-      project.pipelineElapsed.value = result.elapsed_ms
-      project.pipelineStep.value = 'done'
+      const result = await project.runAutoPipelineForText(commandText)
 
       this.callbacks.onDone?.({
         intents: result.intents,

@@ -101,10 +101,18 @@ const STORAGE_KEY_AUTO = 'em_ble_auto_connect'
 /* ----------------------------- Disposers ----------------------------- */
 
 let disposers: Array<() => void> = []
+let deviceFoundHandlers: Array<(device: BleDevice) => void> = []
 
 function dispose() {
   disposers.forEach((d) => { try { d() } catch {} })
   disposers = []
+  deviceFoundHandlers = []
+}
+
+function notifyDeviceFound(device: BleDevice) {
+  deviceFoundHandlers.forEach((handler) => {
+    try { handler(device) } catch {}
+  })
 }
 
 /* ----------------------------- SDK Loader ----------------------------- */
@@ -165,17 +173,19 @@ export const bleManager = {
         sdk.onDeviceFound((d: any) => {
           if (!d?.deviceId) return
           const exists = state.discoveredDevices.find((x) => x.deviceId === d.deviceId)
-          if (exists) {
-            Object.assign(exists, d)
-          } else {
-            state.discoveredDevices.push({
-              deviceId: d.deviceId,
-              name: d.name || '未知设备',
-              rssi: d.rssi,
-              manufacturerDataHex: d.manufacturerDataHex,
-              source: 'scan'
-            })
+          const device: BleDevice = {
+            deviceId: d.deviceId,
+            name: d.name || '未知设备',
+            rssi: d.rssi,
+            manufacturerDataHex: d.manufacturerDataHex,
+            source: 'scan'
           }
+          if (exists) {
+            Object.assign(exists, device)
+          } else {
+            state.discoveredDevices.push(device)
+          }
+          notifyDeviceFound(device)
         }),
         sdk.onConnectionChanged((e: any) => {
           state.connected = e?.connected ?? false
@@ -265,12 +275,37 @@ export const bleManager = {
     state.scanning = false
   },
 
-  async connect(device: BleDevice): Promise<void> {
+  onDeviceFound(callback: (device: BleDevice) => void): () => void {
+    deviceFoundHandlers.push(callback)
+    state.discoveredDevices.forEach((device) => callback(device))
+    return () => {
+      deviceFoundHandlers = deviceFoundHandlers.filter((handler) => handler !== callback)
+    }
+  },
+
+  async startDiscovery(timeoutMs = 5000): Promise<void> {
+    return this.scan(timeoutMs)
+  },
+
+  async stopDiscovery(): Promise<void> {
+    return this.stopScan()
+  },
+
+  async connect(device: BleDevice | string): Promise<void> {
     const sdk = loadSdk()
     if (!sdk) throw new Error('BLE 不可用')
+
+    const bt = await sdk.getBluetoothState()
+    if (!bt?.enabled) {
+      throw new Error('系统蓝牙未开启')
+    }
+
+    const target = typeof device === 'string'
+      ? state.discoveredDevices.find((d) => d.deviceId === device) || { deviceId: device, name: '未知设备' }
+      : device
     state.lastError = ''
-    console.log('[BLE] 正在连接:', device.name)
-    await sdk.connect({ deviceId: device.deviceId, name: device.name })
+    console.log('[BLE] 正在连接:', target.name || target.deviceId)
+    await sdk.connect({ deviceId: target.deviceId, name: target.name })
   },
 
   async disconnect(): Promise<void> {
@@ -367,10 +402,20 @@ export const bleManager = {
       if (!raw) return
       const dev: BleDevice = JSON.parse(raw)
       if (!dev?.deviceId) return
+
+      const sdk = loadSdk()
+      if (!sdk) return
+
+      const bt = await sdk.getBluetoothState()
+      if (!bt?.enabled) {
+        console.log('[BLE] 蓝牙未开启，跳过自动重连')
+        return
+      }
+
       console.log('[BLE] 尝试自动重连:', dev.name)
       await this.connect(dev)
-    } catch {
-      // 静默失败
+    } catch (e: any) {
+      console.warn('[BLE] 自动重连失败:', e?.message || e)
     }
   },
 

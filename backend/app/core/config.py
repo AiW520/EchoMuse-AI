@@ -28,10 +28,12 @@ class Settings(BaseSettings):
     USE_PLACEHOLDER_IMAGES: bool = True
 
     # ── 豆包 / 火山引擎语音 ──
-    # 统一 API Key（ASR + TTS 共用）
+    # 统一 API Key（端到端实时语音大模型使用）
+    VOLC_API_KEY: str = ''
+    # 兼容旧配置
     DOUBAO_API_KEY: str = ''
-    # 批量 ASR (BigModel) — 用于文件上传转写场景
     VOLCENGINE_API_KEY: str = ''
+    # 批量 ASR (BigModel) — 用于文件上传转写场景
     VOLCENGINE_RESOURCE_ID: str = 'volc.seedasr.auc'
     # 流式 ASR / 实时对话式 AI — 用于 NOVA 实时语音
     VOLC_APP_ID: str = ''
@@ -44,13 +46,20 @@ class Settings(BaseSettings):
     DOUBAO_ASR_RESOURCE_ID: str = 'volc.seedasr.sauc.duration'
     DOUBAO_ASR_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
 
+    # ── 豆包端到端实时语音大模型 ──
+    DOUBAO_REALTIME_RESOURCE_ID: str = 'volc.speech.dialog'
+    DOUBAO_REALTIME_APP_KEY: str = 'qoj4DWBdfyPzAsnWn6HM3QV5h8fd52Q7'
+    DOUBAO_REALTIME_APP_ID: str = '2586586779'
+    DOUBAO_REALTIME_ACCESS_KEY: str = '-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL'
+    DOUBAO_REALTIME_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/realtime/dialogue'
+
     # ── 数据库 ──
     DATABASE_URL: str = 'sqlite+aiosqlite:///./echomuse.db'
 
     # ── CORS ──
     # 逗号分隔的允许源列表。生产环境必须设置为具体域名，不允许 *
     # 示例: "https://app.echomuse.ai,https://admin.echomuse.ai"
-    CORS_ORIGINS: str = 'http://localhost:5173,http://localhost:3000'
+    CORS_ORIGINS: str = 'http://localhost:5173,http://localhost:5174,http://localhost:3000'
 
     # ── 文件 ──
     # 上传文件最大大小 (字节)，默认 20MB
@@ -60,6 +69,10 @@ class Settings(BaseSettings):
 
     # ── 请求体大小限制 (字节) ──
     MAX_BODY_SIZE: int = 50 * 1024 * 1024  # 50MB（需大于最大文件上传 20MB）
+
+    # ── 高德地图 API ──
+    AMAP_API_KEY: str = ''
+    AMAP_SECURITY_CODE: str = ''
 
 
 settings = Settings()

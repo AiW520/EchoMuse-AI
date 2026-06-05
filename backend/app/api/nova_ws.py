@@ -78,65 +78,69 @@ async def nova_realtime(ws: WebSocket):
             running = False
             break
 
-        if "text" in raw:
-            msg = json.loads(raw["text"])
-            cmd = msg.get("type", "")
+        if isinstance(raw, str):
+            # 文本消息 → 解析为 JSON
+            try:
+                msg = json.loads(raw)
+                cmd = msg.get("type", "")
 
-            # ── start: 创建豆包会话 ──
-            if cmd == "start":
-                if session:
-                    await session.disconnect()
+                # ── start: 创建豆包会话 ──
+                if cmd == "start":
+                    if session:
+                        await session.disconnect()
 
-                session = DoubaoRealtimeSession(
-                    bot_name="NOVA",
-                    system_role=NOVA_SYSTEM_ROLE,
-                    speaking_style=NOVA_SPEAKING_STYLE,
-                    speaker=NOVA_SPEAKER,
-                    on_asr_text=lambda text, final: safe_send_json({
-                        "type": "asr", "text": text, "final": final,
-                    }),
-                    on_tts_audio=make_tts_handler(ws),
-                    on_text_response=lambda text: safe_send_json({
-                        "type": "chat_text", "text": text,
-                    }),
-                    on_session_created=lambda: safe_send_json({"type": "ready"}),
-                    on_error=lambda err: safe_send_json({"type": "error", "message": err}),
-                )
+                    session = DoubaoRealtimeSession(
+                        bot_name="NOVA",
+                        system_role=NOVA_SYSTEM_ROLE,
+                        speaking_style=NOVA_SPEAKING_STYLE,
+                        speaker=NOVA_SPEAKER,
+                        on_asr_text=lambda text, final: safe_send_json({
+                            "type": "asr", "text": text, "final": final,
+                        }),
+                        on_tts_audio=make_tts_handler(ws),
+                        on_text_response=lambda text: safe_send_json({
+                            "type": "chat_text", "text": text,
+                        }),
+                        on_session_created=lambda: safe_send_json({"type": "ready"}),
+                        on_error=lambda err: safe_send_json({"type": "error", "message": err}),
+                    )
 
-                try:
-                    await session.connect()
-                    await session.start_session()
-                    # 延迟一小会儿让前端准备接收 TTS，然后播开场白
-                    asyncio.create_task(_delayed_hello(session, safe_send_json))
-                except Exception as e:
-                    logger.exception("创建豆包会话失败")
-                    await safe_send_json({"type": "error", "message": str(e)})
-                    continue
+                    try:
+                        await session.connect()
+                        await session.start_session()
+                        # 延迟一小会儿让前端准备接收 TTS，然后播开场白
+                        asyncio.create_task(_delayed_hello(session, safe_send_json))
+                    except Exception as e:
+                        logger.exception("创建豆包会话失败")
+                        await safe_send_json({"type": "error", "message": str(e)})
+                        continue
 
-            # ── stop: 用户说完 ──
-            elif cmd == "stop":
-                if session:
-                    await session.send_eos()
+                # ── stop: 用户说完 ──
+                elif cmd == "stop":
+                    if session:
+                        await session.send_eos()
 
-            # ── text: 文本查询（文字模式用豆包 ChatTextQuery）──
-            elif cmd == "text":
-                content = msg.get("content", "").strip()
-                if content and session:
-                    await session.send_text_query(content)
+                # ── text: 文本查询（文字模式用豆包 ChatTextQuery）──
+                elif cmd == "text":
+                    content = msg.get("content", "").strip()
+                    if content and session:
+                        await session.send_text_query(content)
 
-            # ── interrupt: 打断 TTS ──
-            elif cmd == "interrupt":
-                if session:
-                    await session.interrupt()
+                # ── interrupt: 打断 TTS ──
+                elif cmd == "interrupt":
+                    if session:
+                        await session.interrupt()
 
-            elif cmd == "ping":
-                await safe_send_json({"type": "pong"})
+                elif cmd == "ping":
+                    await safe_send_json({"type": "pong"})
+            except json.JSONDecodeError:
+                logger.error("JSON 解析失败: %s", raw[:100])
 
-        elif "bytes" in raw:
-            # 二进制 PCM 音频 → 转发给豆包
-            pcm = raw["bytes"]
-            if session and pcm:
-                await session.send_audio(pcm)
+        elif isinstance(raw, bytes):
+            # 二进制 PCM 音频 → 直接转发给豆包（前端直接发送二进制）
+            if session and len(raw) > 0:
+                logger.debug(f"收到音频数据: {len(raw)} 字节")
+                await session.send_audio(raw)
 
     # 清理
     if session:

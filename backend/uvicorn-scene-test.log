@@ -1,0 +1,134 @@
+2026-06-03 21:15:07 | INFO    | app.main | EchoMuse AI 启动中...
+2026-06-03 21:15:07 | INFO    | app.main | 数据库初始化完成
+2026-06-03 21:15:07 | INFO    | app.core.plan_db | 定时任务数据库表初始化完成
+2026-06-03 21:15:07 | INFO    | app.main | 定时任务数据库初始化完成
+2026-06-03 21:15:07 | INFO    | apscheduler.scheduler | Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-06-03 21:15:07 | INFO    | apscheduler.scheduler | Added job "定时任务每分钟检查" to job store "default"
+2026-06-03 21:15:07 | INFO    | apscheduler.scheduler | Scheduler started
+2026-06-03 21:15:07 | INFO    | app.services.plan_scheduler_service | 定时任务调度器已启动
+2026-06-03 21:15:07 | INFO    | app.main | 定时任务调度器已启动
+INFO:     127.0.0.1:61589 - "GET /api/health HTTP/1.1" 200 OK
+2026-06-03 21:15:59 | INFO    | app.api.scene | AI场景创作 | 121.4737, 31.2304 text=帮我根据当前位置找一点创作灵感
+2026-06-03 21:16:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:17:00 CST)" (scheduled at 2026-06-03 21:16:00+08:00)
+2026-06-03 21:16:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:17:00 CST)" executed successfully
+INFO:     127.0.0.1:62735 - "POST /api/scene/quick HTTP/1.1" 200 OK
+2026-06-03 21:16:00 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.55s | 上海市黄浦区南京东路街道上海市人民政府
+2026-06-03 21:16:00 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.42s | 上海市黄浦区南京东路街道上海市人民政府
+INFO:     127.0.0.1:62735 - "POST /api/scene/full HTTP/1.1" 200 OK
+2026-06-03 21:16:11 | INFO    | app.services.llm | LLM 调用成功 | model=deepseek-chat tokens=1617 elapsed=10.8s
+2026-06-03 21:16:11 | INFO    | app.services.scene_service | AI 场景创作完成 | 11.31s
+INFO:     127.0.0.1:62734 - "POST /api/scene/create HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49618 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49616 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49617 - "GET /api/health HTTP/1.1" 200 OK
+2026-06-03 21:17:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:18:00 CST)" (scheduled at 2026-06-03 21:17:00+08:00)
+2026-06-03 21:17:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:18:00 CST)" executed successfully
+INFO:     127.0.0.1:50420 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60749 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50782 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63270 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:18:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:19:00 CST)" (scheduled at 2026-06-03 21:18:00+08:00)
+2026-06-03 21:18:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:19:00 CST)" executed successfully
+INFO:     127.0.0.1:57483 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59851 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55534 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59249 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:19:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:20:00 CST)" (scheduled at 2026-06-03 21:19:00+08:00)
+2026-06-03 21:19:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:20:00 CST)" executed successfully
+INFO:     127.0.0.1:53607 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64627 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62957 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58784 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54210 - "POST /api/scene/quick HTTP/1.1" 200 OK
+2026-06-03 21:19:39 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.38s | 广东省深圳市南山区西丽街道步云路
+INFO:     127.0.0.1:54213 - "POST /api/scene/full HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58257 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:19:56 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.38s | 广东省深圳市南山区西丽街道步云路
+INFO:     127.0.0.1:58694 - "POST /api/scene/full HTTP/1.1" 200 OK
+2026-06-03 21:19:56 | INFO    | app.api.scene | AI场景创作 | 113.9417, 22.5903 text=
+2026-06-03 21:19:57 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.36s | 广东省深圳市南山区西丽街道步云路
+2026-06-03 21:20:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:21:00 CST)" (scheduled at 2026-06-03 21:20:00+08:00)
+2026-06-03 21:20:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:21:00 CST)" executed successfully
+INFO:     127.0.0.1:52207 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:20:05 | INFO    | app.services.llm | LLM 调用成功 | model=deepseek-chat tokens=1541 elapsed=8.4s
+2026-06-03 21:20:05 | INFO    | app.services.scene_service | AI 场景创作完成 | 8.81s
+INFO:     127.0.0.1:50459 - "POST /api/scene/create HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56671 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:20:21 | INFO    | app.services.llm | LLM 调用成功 | model=deepseek-chat tokens=772 elapsed=4.3s
+2026-06-03 21:20:21 | INFO    | app.services.scene_service | 周边发现完成 | 4.55s | 3 个推荐
+INFO:     127.0.0.1:53591 - "POST /api/scene/discover HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56422 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58325 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:21:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:22:00 CST)" (scheduled at 2026-06-03 21:21:00+08:00)
+2026-06-03 21:21:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:22:00 CST)" executed successfully
+2026-06-03 21:21:00 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.39s | 广东省深圳市南山区西丽街道步云路
+INFO:     127.0.0.1:52366 - "POST /api/scene/full HTTP/1.1" 200 OK
+2026-06-03 21:21:00 | INFO    | app.api.scene | AI灵感 | 113.9417, 22.5903 spark=请生成一条只属于此时此地的AI氛围短句。
+2026-06-03 21:21:01 | INFO    | app.services.scene_service | 场景数据获取完成 | 0.38s | 广东省深圳市南山区西丽街道步云路
+INFO:     127.0.0.1:63682 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:21:09 | INFO    | app.services.llm | LLM 调用成功 | model=deepseek-chat tokens=1432 elapsed=8.0s
+2026-06-03 21:21:09 | INFO    | app.services.scene_service | AI 场景创作完成 | 8.33s
+INFO:     127.0.0.1:64519 - "POST /api/scene/inspire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53300 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51089 - "GET /api/plans HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51091 - "GET /api/plans/today-timeline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51090 - "GET /api/plans/weekly-summary HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59901 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62353 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:22:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:23:00 CST)" (scheduled at 2026-06-03 21:22:00+08:00)
+2026-06-03 21:22:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:23:00 CST)" executed successfully
+INFO:     127.0.0.1:58602 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59554 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:23:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:24:00 CST)" (scheduled at 2026-06-03 21:23:00+08:00)
+2026-06-03 21:23:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:24:00 CST)" executed successfully
+INFO:     127.0.0.1:56844 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:24:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:25:00 CST)" (scheduled at 2026-06-03 21:24:00+08:00)
+2026-06-03 21:24:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:25:00 CST)" executed successfully
+INFO:     127.0.0.1:60190 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:25:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:26:00 CST)" (scheduled at 2026-06-03 21:25:00+08:00)
+2026-06-03 21:25:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:26:00 CST)" executed successfully
+INFO:     127.0.0.1:55152 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:26:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:27:00 CST)" (scheduled at 2026-06-03 21:26:00+08:00)
+2026-06-03 21:26:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:27:00 CST)" executed successfully
+INFO:     127.0.0.1:65251 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:27:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:28:00 CST)" (scheduled at 2026-06-03 21:27:00+08:00)
+2026-06-03 21:27:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:28:00 CST)" executed successfully
+INFO:     127.0.0.1:64452 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:28:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:29:00 CST)" (scheduled at 2026-06-03 21:28:00+08:00)
+2026-06-03 21:28:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:29:00 CST)" executed successfully
+INFO:     127.0.0.1:60839 - "GET /api/plans/pending-pushes HTTP/1.1" 200 OK
+2026-06-03 21:29:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:30:00 CST)" (scheduled at 2026-06-03 21:29:00+08:00)
+2026-06-03 21:29:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:30:00 CST)" executed successfully
+2026-06-03 21:30:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:31:00 CST)" (scheduled at 2026-06-03 21:30:00+08:00)
+2026-06-03 21:30:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:31:00 CST)" executed successfully
+2026-06-03 21:31:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:32:00 CST)" (scheduled at 2026-06-03 21:31:00+08:00)
+2026-06-03 21:31:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:32:00 CST)" executed successfully
+2026-06-03 21:32:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:33:00 CST)" (scheduled at 2026-06-03 21:32:00+08:00)
+2026-06-03 21:32:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:33:00 CST)" executed successfully
+2026-06-03 21:33:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:34:00 CST)" (scheduled at 2026-06-03 21:33:00+08:00)
+2026-06-03 21:33:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:34:00 CST)" executed successfully
+2026-06-03 21:34:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:35:00 CST)" (scheduled at 2026-06-03 21:34:00+08:00)
+2026-06-03 21:34:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:35:00 CST)" executed successfully
+2026-06-03 21:34:07 | INFO    | app.api.tts | TTS 请求 | context=test voice=gentle len=15
+2026-06-03 21:34:07 | INFO    | app.services.tts | TTS 合成 | mode=gentle len=15 text=语音播报测试，图片已生成完成。...
+2026-06-03 21:34:09 | INFO    | app.api.tts | TTS 完成 | url=/static/tts/tts_a26a258637e0_1780493649.mp3 size=24624 bytes elapsed=1905ms
+INFO:     127.0.0.1:62303 - "POST /api/tts HTTP/1.1" 200 OK
+2026-06-03 21:35:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:36:00 CST)" (scheduled at 2026-06-03 21:35:00+08:00)
+2026-06-03 21:35:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:36:00 CST)" executed successfully
+2026-06-03 21:36:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:37:00 CST)" (scheduled at 2026-06-03 21:36:00+08:00)
+2026-06-03 21:36:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:37:00 CST)" executed successfully
+2026-06-03 21:37:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:38:00 CST)" (scheduled at 2026-06-03 21:37:00+08:00)
+2026-06-03 21:37:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:38:00 CST)" executed successfully
+2026-06-03 21:38:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:39:00 CST)" (scheduled at 2026-06-03 21:38:00+08:00)
+2026-06-03 21:38:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:39:00 CST)" executed successfully
+2026-06-03 21:39:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:40:00 CST)" (scheduled at 2026-06-03 21:39:00+08:00)
+2026-06-03 21:39:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:40:00 CST)" executed successfully
+2026-06-03 21:40:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:41:00 CST)" (scheduled at 2026-06-03 21:40:00+08:00)
+2026-06-03 21:40:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:41:00 CST)" executed successfully
+2026-06-03 21:41:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:42:00 CST)" (scheduled at 2026-06-03 21:41:00+08:00)
+2026-06-03 21:41:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:42:00 CST)" executed successfully
+2026-06-03 21:42:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:43:00 CST)" (scheduled at 2026-06-03 21:42:00+08:00)
+2026-06-03 21:42:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:43:00 CST)" executed successfully
+INFO:     127.0.0.1:52826 - "GET /api/health HTTP/1.1" 200 OK
+2026-06-03 21:43:00 | INFO    | apscheduler.executors.default | Running job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:44:00 CST)" (scheduled at 2026-06-03 21:43:00+08:00)
+2026-06-03 21:43:00 | INFO    | apscheduler.executors.default | Job "定时任务每分钟检查 (trigger: cron[minute='*'], next run at: 2026-06-03 21:44:00 CST)" executed successfully

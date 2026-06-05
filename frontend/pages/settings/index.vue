@@ -134,6 +134,13 @@
         </view>
         <view class="row">
           <view class="row__main">
+            <text class="row__title">语音播报</text>
+            <text class="row__sub">场景感知、规划提醒、生成完成等语音播报</text>
+          </view>
+          <switch :checked="ttsEnabled" color="#A78BFA" @change="onTtsToggle" />
+        </view>
+        <view class="row">
+          <view class="row__main">
             <text class="row__title">触感反馈</text>
             <text class="row__sub">录音、生成完成时的轻量震动</text>
           </view>
@@ -192,6 +199,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { GenerationError, generationService, TuziService, type AuthType } from '@/services/generation/generation-service'
 import { SettingsManager, ModelRegistry, TUZI_PROFILE_ID, type ModelType } from '@/services/generation'
 import { ping } from '@/services/api'
+import { ttsService } from '@/services/tts'
 import ModelManagerSheet from '@/components/ModelManagerSheet.vue'
 
 const settings = useSettingsStore()
@@ -200,6 +208,13 @@ const configured = computed(() => settings.isAiConfigured)
 const showKey = ref(false)
 const backendOk = ref<boolean | null>(null)
 const modelMgrOpen = ref(false)
+
+// 语音播报开关
+const ttsEnabled = computed(() => ttsService.isEnabled)
+
+function onTtsToggle(e: any) {
+  ttsService.setEnabled(!!e.detail.value)
+}
 
 // ── 模型选择器状态 ──
 const modelPickerOpen = ref(false)
