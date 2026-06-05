@@ -54,11 +54,12 @@ export class NovaWebSocket {
     const hostname = window.location.hostname || 'localhost'
     const port = window.location.port || (window.location.protocol === 'https:' ? '443' : '80')
 
-    // 尝试多种 URL 格式
+    // 使用统一的后端端口 8000
+    const backendPort = '8000'
     const urls = [
       `${protocol}//${hostname}:${port}${this.baseUrl}`,
-      `ws://${hostname}:${port}${this.baseUrl}`,
-      `ws://localhost:8000${this.baseUrl}`,
+      `ws://localhost:${backendPort}${this.baseUrl}`,
+      `${protocol}//localhost:${backendPort}${this.baseUrl}`,
       this.baseUrl,
     ]
 
@@ -112,7 +113,7 @@ export class NovaWebSocket {
 
       this.ws.onerror = (error) => {
         console.error('[NovaWS] Error:', error)
-        this.callbacks.onError?.(error.message || 'WebSocket error')
+        this.callbacks.onError?.((error as any)?.message || 'WebSocket error')
       }
 
       this.ws.onclose = (event) => {

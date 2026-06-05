@@ -1,18 +1,25 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { sceneApi } from '@/services/api/scene'
+import { ttsService } from '@/services/tts'
 import type {
   QuickSceneCard,
   AISceneResult,
   AISceneContent,
   InspireResult,
-  FullSceneData
+  FullSceneData,
+  DiscoverResult,
+  DiscoverItem
 } from '@/services/api/scene'
 
 export const useSceneStore = defineStore('scene', () => {
+  // ── 默认坐标（上海市中心）──
+  const DEFAULT_LNG = 121.473701
+  const DEFAULT_LAT = 31.230416
+
   // ── 位置 ──
-  const longitude = ref(0)
-  const latitude = ref(0)
+  const longitude = ref(DEFAULT_LNG)
+  const latitude = ref(DEFAULT_LAT)
   const locationReady = ref(false)
 
   // ── 场景 ──
@@ -27,11 +34,45 @@ export const useSceneStore = defineStore('scene', () => {
   const inspark = ref('')
   const inspireResult = ref<AISceneContent | null>(null)
 
+  // ── 周边发现 ──
+  const discoverResult = ref<DiscoverResult | null>(null)
+  const discoverLoading = ref(false)
+
   const hasAI = computed(() => !!aiResult.value)
 
   // ── 获取定位 ──
-  async function fetchLocation(): Promise<boolean> {
-    // #ifdef APP-PLUS || MP-WEIXIN
+  async function fetchLocation(useFallback = true): Promise<boolean> {
+    console.log('[SceneStore] fetchLocation called, useFallback:', useFallback)
+    
+    // H5 环境下直接使用浏览器定位
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      return new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            longitude.value = pos.coords.longitude
+            latitude.value = pos.coords.latitude
+            locationReady.value = true
+            console.log('[SceneStore] 定位成功:', longitude.value, latitude.value)
+            resolve(true)
+          },
+          (err) => {
+            console.log('[SceneStore] 浏览器定位失败:', err.message)
+            if (useFallback) {
+              console.log('[SceneStore] 使用默认坐标:', DEFAULT_LNG, DEFAULT_LAT)
+              longitude.value = DEFAULT_LNG
+              latitude.value = DEFAULT_LAT
+              locationReady.value = true
+              resolve(true)
+            } else {
+              resolve(false)
+            }
+          },
+          { timeout: 10000 }
+        )
+      })
+    }
+    
+    // uni-app 环境
     return new Promise((resolve) => {
       uni.getLocation({
         type: 'gcj02',
@@ -39,32 +80,24 @@ export const useSceneStore = defineStore('scene', () => {
           longitude.value = res.longitude
           latitude.value = res.latitude
           locationReady.value = true
+          console.log('[SceneStore] uni.getLocation 成功:', longitude.value, latitude.value)
           resolve(true)
         },
-        fail: () => resolve(false),
+        fail: (err) => {
+          console.log('[SceneStore] uni.getLocation 失败:', err.errMsg)
+          if (useFallback) {
+            console.log('[SceneStore] 使用默认坐标:', DEFAULT_LNG, DEFAULT_LAT)
+            longitude.value = DEFAULT_LNG
+            latitude.value = DEFAULT_LAT
+            locationReady.value = true
+            resolve(true)
+          } else {
+            resolve(false)
+          }
+        },
         complete: () => resolve(locationReady.value)
       })
     })
-    // #endif
-
-    // #ifndef APP-PLUS || MP-WEIXIN
-    return new Promise((resolve) => {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            longitude.value = pos.coords.longitude
-            latitude.value = pos.coords.latitude
-            locationReady.value = true
-            resolve(true)
-          },
-          () => resolve(false),
-          { timeout: 10000 }
-        )
-      } else {
-        resolve(false)
-      }
-    })
-    // #endif
   }
 
   // ── 快速场景卡片 ──
@@ -73,9 +106,14 @@ export const useSceneStore = defineStore('scene', () => {
     sceneLoading.value = true
     error.value = ''
     try {
-      quickCard.value = await sceneApi.quick(longitude.value, latitude.value)
+      console.log('[SceneStore] 开始加载 quick 数据...')
+      const result = await sceneApi.quick(longitude.value, latitude.value)
+      console.log('[SceneStore] quick 数据加载成功:', result)
+      quickCard.value = result
+      console.log('[SceneStore] quickCard 已更新:', quickCard.value)
     } catch (e: any) {
       error.value = e.message || '场景加载失败'
+      console.error('[SceneStore] quick 数据加载失败:', e.message)
     } finally {
       sceneLoading.value = false
     }
@@ -103,6 +141,14 @@ export const useSceneStore = defineStore('scene', () => {
     try {
       const res = await sceneApi.create(longitude.value, latitude.value, text, 1500)
       aiResult.value = res.ai_content
+      if (aiResult.value) {
+        ttsService.speakScene([
+          aiResult.value.scene_summary,
+          aiResult.value.scene_vibe,
+          aiResult.value.vibe_quote,
+          aiResult.value.travel_tip,
+        ].filter(Boolean).join('。'))
+      }
     } catch (e: any) {
       error.value = e.message || 'AI 创作失败'
     } finally {
@@ -119,10 +165,30 @@ export const useSceneStore = defineStore('scene', () => {
       const res = await sceneApi.inspire(longitude.value, latitude.value)
       inspark.value = res.spark
       inspireResult.value = res.result
+      if (inspireResult.value) {
+        ttsService.speakScene([
+          inspark.value,
+          inspireResult.value.scene_summary,
+          inspireResult.value.vibe_quote,
+        ].filter(Boolean).join('。'))
+      }
     } catch (e: any) {
       error.value = e.message || '灵感获取失败'
     } finally {
       aiLoading.value = false
+    }
+  }
+
+  async function discover() {
+    if (!locationReady.value) return
+    discoverLoading.value = true
+    error.value = ''
+    try {
+      discoverResult.value = await sceneApi.discover(longitude.value, latitude.value, 3000)
+    } catch (e: any) {
+      error.value = e.message || '周边发现失败'
+    } finally {
+      discoverLoading.value = false
     }
   }
 
@@ -153,12 +219,15 @@ export const useSceneStore = defineStore('scene', () => {
     inspark,
     inspireResult,
     hasAI,
+    discoverResult,
+    discoverLoading,
     fetchLocation,
     loadQuick,
     loadFull,
     createAI,
     inspire,
     setLocation,
-    reset
+    reset,
+    discover
   }
 })

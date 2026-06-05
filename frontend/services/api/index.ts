@@ -88,7 +88,7 @@ export function chat(params: {
   return request<ChatMessage>({ url: '/chat', method: 'POST', data: params })
 }
 
-/** 全自动管线：意图识别 → 分析 → 内容生成 → 图像生成 */
+/** 全自动管线：意图识别 → 分析 → 内容生成 → 图像/视频/音乐/PPT */
 export interface AutoPipelineResult {
   intents: string[]
   title: string
@@ -96,6 +96,9 @@ export interface AutoPipelineResult {
   analysis: AIAnalysis | null
   content: GeneratedContent | null
   images: { prompt: string; images: GeneratedImage[] } | null
+  video?: { title: string; script: string; style: string; duration: number; prompt: string } | null
+  music?: { title: string; description: string; style: string; mood: string; duration: number; prompt: string } | null
+  ppt?: { title: string; markdown: string; pages: number } | null
   elapsed_ms: number
   created_at: number
 }

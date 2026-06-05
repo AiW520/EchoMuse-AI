@@ -271,4 +271,143 @@ class SceneService:
         }
 
 
+    async def discover_nearby(
+        self,
+        longitude: float,
+        latitude: float,
+        radius: int = 3000,
+    ) -> Dict[str, Any]:
+        """周边发现：LLM 分析 POI 数据，生成有趣的地点推荐 + 语音播报文本。"""
+        t0 = time.monotonic()
+
+        # 获取位置和 POI
+        geo = await amap.reverse_geocode(longitude, latitude)
+        if geo.get("error"):
+            return {"error": geo["error"]}
+
+        pois = await amap.search_around_all(longitude, latitude, radius)
+        categorized = pois.get("categorized", {})
+
+        # 构建 POI 摘要
+        poi_lines = []
+        all_poi_list = []
+        cn_names = {
+            "scenic": "景点", "food": "美食", "shopping": "购物", "coffee": "咖啡",
+            "park": "公园", "cinema": "影院", "hotel": "酒店", "museum": "博物馆",
+        }
+        for cat, items in categorized.items():
+            if not items:
+                continue
+            for it in items[:3]:
+                name = it.get("name", "")
+                dist = it.get("distance", "")
+                addr = it.get("address", "")
+                rating = it.get("rating", "")
+                cost = it.get("cost", "")
+                loc = it.get("location", "")
+
+                # 解析 location 字符串
+                plng, plat = None, None
+                if loc and "," in str(loc):
+                    parts = str(loc).split(",")
+                    try:
+                        plng, plat = float(parts[0]), float(parts[1])
+                    except (ValueError, IndexError):
+                        pass
+
+                poi_info = {
+                    "name": name,
+                    "category": cat,
+                    "category_cn": cn_names.get(cat, cat),
+                    "distance": dist,
+                    "address": addr,
+                    "rating": rating,
+                    "cost": cost,
+                    "longitude": plng,
+                    "latitude": plat,
+                }
+                all_poi_list.append(poi_info)
+                poi_lines.append(
+                    f"- [{cn_names.get(cat, cat)}] {name}"
+                    f"（{dist}米）"
+                    f"{f', 评分{rating}' if rating else ''}"
+                    f"{f', 人均{cost}元' if cost else ''}"
+                )
+
+        if not poi_lines:
+            return {
+                "discoveries": [],
+                "voice_text": "附近暂时没有发现特别推荐的地点，换个地方试试吧。",
+                "message": "周边暂无数据",
+            }
+
+        # LLM 分析
+        discovery_prompt = f"""你是一个本地生活推荐专家。请根据以下周边 POI 数据，选出 3-5 个最有意思的地点推荐给用户。
+
+推荐原则：
+1. 优先推荐评分高、有特色的地点
+2. 涵盖至少 2-3 个不同类别（美食、景点、咖啡、购物等）
+3. 每个推荐用一句话说出为什么值得去（有画面感，不要说套话）
+4. 如果同一类别有多个好选择，可以组合推荐（如"美食一条街"）
+
+当前地址：{geo.get('formatted_address', '')}
+
+周边地点：
+{chr(10).join(poi_lines)}
+
+返回严格 JSON（不要 markdown 代码块）：
+{{
+  "discoveries": [
+    {{
+      "title": "推荐标题（如：藏在巷子里的宝藏咖啡馆）",
+      "category": "food/coffee/scenic/shopping/park/cinema/museum/other",
+      "poi_name": "关联的 POI 名称",
+      "reason": "推荐理由（一句话，有画面感，30字以内）",
+      "distance": "距离（如：500米）",
+      "latitude": 纬度数字,
+      "longitude": 经度数字
+    }}
+  ],
+  "voice_text": "完整语音播报文本（60-100字，口语化，像朋友在分享发现，包含所有推荐地点的简要介绍）",
+  "message": "顶部提示语（如：在你附近发现了5个宝藏地点！）"
+}}
+"""
+
+        try:
+            msgs = [
+                {"role": "system", "content": "你是一个本地生活推荐专家，精于发现城市中的宝藏地点。请只返回 JSON，不要其他内容。"},
+                {"role": "user", "content": discovery_prompt},
+            ]
+            result = await llm.chat_json(msgs, temperature=0.8)
+        except Exception as e:
+            logger.exception("周边发现 LLM 失败")
+            # 降级：直接返回 POI 列表
+            top_pois = sorted(all_poi_list, key=lambda x: float(x.get("distance", 99999)))[:5]
+            return {
+                "discoveries": [
+                    {
+                        "title": p["name"],
+                        "category": p["category"],
+                        "poi_name": p["name"],
+                        "reason": f'{p["category_cn"]}，距离{p["distance"]}米',
+                        "distance": f'{p["distance"]}米',
+                        "latitude": p.get("latitude"),
+                        "longitude": p.get("longitude"),
+                    }
+                    for p in top_pois
+                ],
+                "voice_text": f'在你附近发现了{len(top_pois)}个不错的地方，最近的{top_pois[0]["name"]}只有{top_pois[0]["distance"]}米。',
+                "message": f'附近有{len(top_pois)}个地点值得一看',
+            }
+
+        elapsed = time.monotonic() - t0
+        logger.info("周边发现完成 | %.2fs | %d 个推荐", elapsed, len(result.get("discoveries", [])))
+
+        return {
+            **result,
+            "elapsed_ms": int(elapsed * 1000),
+            "total_pois": len(all_poi_list),
+        }
+
+
 scene_service = SceneService()

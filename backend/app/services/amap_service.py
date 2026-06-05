@@ -65,12 +65,15 @@ class AmapClient:
                 "city": city_val,
                 "district": comp.get("district", ""),
                 "township": comp.get("township", ""),
-                "street": comp.get("streetNumber", {}).get("street", ""),
-                "neighborhood": comp.get("neighborhood", {}).get("name", ""),
-                "building": comp.get("building", {}).get("name", ""),
+                "street": comp.get("streetNumber", {}).get("street", "") if isinstance(comp.get("streetNumber", {}), dict) else "",
+                "neighborhood": comp.get("neighborhood", {}).get("name", "") if isinstance(comp.get("neighborhood", {}), dict) else "",
+                "building": comp.get("building", {}).get("name", "") if isinstance(comp.get("building", {}), dict) else "",
                 "adcode": comp.get("adcode", ""),
-                "pois": regeo.get("pois", []),
-                "business_areas": [b.get("name", "") for b in comp.get("businessAreas", [])],
+                "pois": regeo.get("pois", []) if isinstance(regeo.get("pois", []), list) else [],
+                "business_areas": [
+                    (b.get("name", "") if isinstance(b, dict) else (b[0] if isinstance(b, list) and b else str(b)))
+                    for b in comp.get("businessAreas", [])
+                ] if isinstance(comp.get("businessAreas", []), list) else [],
             }
         except Exception as e:
             logger.exception("逆地理编码异常")
@@ -129,23 +132,34 @@ class AmapClient:
             return {"error": str(e), "pois": []}
 
     async def search_around_all(self, longitude: float, latitude: float, radius: int = 1500) -> Dict[str, Any]:
-        """批量搜索所有常用周边 POI 类型。"""
-        all_categorized: Dict[str, List[Dict]] = {}
+        """搜索常用周边 POI 类型。
+
+        高德接口有 QPS 限制，这里用一次综合周边搜索后本地分类，避免每次场景刷新触发多次外部请求。
+        """
+        result = await self.search_around(longitude, latitude, radius)
+        categorized = result.get("categorized", {})
+        for cat_name in list(POI_CATEGORIES.keys()) + ["other"]:
+            categorized.setdefault(cat_name, [])
+
+        seen_ids = set()
         all_pois: List[Dict] = []
-
-        for cat_name, cat_type in POI_CATEGORIES.items():
-            result = await self.search_around(longitude, latitude, radius, types=cat_type)
-            items = result.get("categorized", {}).get(cat_name, [])
-            all_categorized[cat_name] = items
-            all_pois.extend(items)
-
+        for items in categorized.values():
+            for item in items:
+                key = item.get("id") or f'{item.get("name", "")}:{item.get("distance", "")}'
+                if key in seen_ids:
+                    continue
+                seen_ids.add(key)
+                all_pois.append(item)
         all_pois.sort(key=lambda p: float(p.get("distance", 999999)))
 
-        return {
+        data = {
             "pois": all_pois[:30],
-            "categorized": all_categorized,
-            "summary": {k: len(v) for k, v in all_categorized.items() if v},
+            "categorized": categorized,
+            "summary": {k: len(v) for k, v in categorized.items() if v},
         }
+        if result.get("error"):
+            data["error"] = result["error"]
+        return data
 
     # ── 天气查询 ───────────────────────────────────────────
 
@@ -212,6 +226,16 @@ class AmapClient:
             biz_ext = p.get("biz_ext", {}) or {}
             photos: Any = p.get("photos", []) or []
 
+            # 解析坐标（高德返回 "经度,纬度" 字符串）
+            plng, plat = None, None
+            loc = p.get("location", "")
+            if loc and "," in str(loc):
+                parts = str(loc).split(",")
+                try:
+                    plng, plat = float(parts[0]), float(parts[1])
+                except (ValueError, IndexError):
+                    pass
+
             item = {
                 "id": p.get("id", ""),
                 "name": p.get("name", ""),
@@ -222,6 +246,8 @@ class AmapClient:
                 "rating": biz_ext.get("rating", "") if isinstance(biz_ext, dict) else "",
                 "cost": biz_ext.get("cost", "") if isinstance(biz_ext, dict) else "",
                 "photos": [ph.get("url", "") for ph in photos] if isinstance(photos, list) else [],
+                "longitude": plng,
+                "latitude": plat,
             }
 
             placed = False

@@ -48,7 +48,7 @@ FLAG_SEQ     = 0b0001  # 携带 sequence number
 FLAG_NEG_SEQ = 0b0011  # 最后一个负数序号
 
 PROTOCOL_VERSION = 1
-HEADER_SIZE      = 4  # 固定 4 字节
+HEADER_SIZE      = 1  # 协议规定的值，非实际字节数
 
 
 # 客户端事件 ID
@@ -139,14 +139,17 @@ def encode_event_json(event_id: int, session_id: str, json_payload: dict) -> byt
     import json
     js = json.dumps(json_payload, ensure_ascii=False).encode("utf-8")
     flags = FLAG_EVENT  # 携带 event
-    sid_bytes = session_id.encode("utf-8")
 
     header = encode_header(MsgType.FULL_CLIENT, flags, SerialMethod.JSON, CompressMethod.NONE)
     event_bytes = struct.pack(">I", event_id)
-    sid_size = struct.pack(">I", len(sid_bytes))
     payload_size = struct.pack(">I", len(js))
 
-    return header + event_bytes + sid_size + sid_bytes + payload_size + js
+    if session_id:
+        sid_bytes = session_id.encode("utf-8")
+        sid_size = struct.pack(">I", len(sid_bytes))
+        return header + event_bytes + sid_size + sid_bytes + payload_size + js
+    else:
+        return header + event_bytes + payload_size + js
 
 
 def encode_audio(payload: bytes, seq: Optional[int] = None) -> bytes:
@@ -166,9 +169,22 @@ def encode_audio(payload: bytes, seq: Optional[int] = None) -> bytes:
 
 
 def encode_start_connection(connect_id: str = "") -> bytes:
-    """编码 StartConnection 事件 (event=1)。"""
-    sid = connect_id or str(uuid.uuid4())
-    return encode_event_json(CLIENT_EVENT["StartConnection"], sid, {})
+    """编码 StartConnection 事件 (event=1)。
+    
+    测试验证成功的格式: 
+    header(4) + event(4) + payload_size(4) + payload(N)
+    
+    StartConnection 不需要携带 connect_id。
+    """
+    import json
+    js = b"{}"
+    flags = FLAG_EVENT
+    
+    header = encode_header(MsgType.FULL_CLIENT, flags, SerialMethod.JSON, CompressMethod.NONE)
+    event_bytes = struct.pack(">I", CLIENT_EVENT["StartConnection"])
+    payload_size = struct.pack(">I", len(js))
+    
+    return header + event_bytes + payload_size + js
 
 
 def encode_start_session(session_id: str, dialog_config: dict) -> bytes:
@@ -259,13 +275,7 @@ def decode_frame(data: bytes) -> Frame:
         seq = struct.unpack_from(">i", data, offset)[0]
         offset += 4
 
-    # session id 字段（服务端有时也会带 session id）
-    # 对于服务端帧，剩余字节可能直接是 payload_size + payload
-    # 简单处理：如果 offset 后有足够空间且看起来不像 payload_size，
-    # 则可能是 session id
-    # 服务端响应通常不带 session id，直接是 payload
-
-    # payload
+    # 读取 payload
     if offset + 4 > len(data):
         raise DecodeError("缺少 payload size")
     payload_size = struct.unpack_from(">I", data, offset)[0]
@@ -275,7 +285,23 @@ def decode_frame(data: bytes) -> Frame:
     payload_end = offset + payload_size
     if payload_end > len(data):
         raise DecodeError(f"payload 不完整: 需要 {payload_size} 字节，实际剩余 {len(data) - offset}")
-    payload = data[payload_start:payload_end]
+    full_payload = data[payload_start:payload_end]
+    
+    # 现在解析 full_payload，服务端格式: [session_id_size(4) + session_id(N)] + [json_payload]
+    json_payload = full_payload
+    if len(full_payload) >= 4:
+        try:
+            # 尝试解析前面的部分是否为 session_id
+            potential_sid_size = struct.unpack_from(">I", full_payload, 0)[0]
+            if potential_sid_size > 0 and potential_sid_size < 100 and 4 + potential_sid_size < len(full_payload):
+                # 看起来有 session_id
+                session_id = full_payload[4:4 + potential_sid_size].decode("utf-8")
+                # 剩余的就是实际的 JSON payload
+                json_payload = full_payload[4 + potential_sid_size:]
+        except:
+            pass
+    
+    payload = json_payload
 
     return Frame(
         msg_type=msg_type,
@@ -293,5 +319,28 @@ def frame_to_json(frame: Frame) -> Optional[dict]:
     """将 Frame 的 payload 解析为 JSON。"""
     import json
     if frame.serial == SerialMethod.JSON and frame.payload:
-        return json.loads(frame.payload.decode("utf-8"))
+        try:
+            return json.loads(frame.payload.decode("utf-8"))
+        except json.JSONDecodeError:
+            # 尝试处理多个 JSON 对象（用换行或空格分隔）
+            payload_str = frame.payload.decode("utf-8")
+            # 尝试用换行分割
+            parts = payload_str.strip().split('\n')
+            for part in parts:
+                part = part.strip()
+                if part:
+                    try:
+                        return json.loads(part)
+                    except:
+                        continue
+            # 尝试用空格分割
+            parts = payload_str.strip().split()
+            for part in parts:
+                part = part.strip()
+                if part:
+                    try:
+                        return json.loads(part)
+                    except:
+                        continue
+            return None
     return None

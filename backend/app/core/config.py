@@ -48,7 +48,9 @@ class Settings(BaseSettings):
 
     # ── 豆包端到端实时语音大模型 ──
     DOUBAO_REALTIME_RESOURCE_ID: str = 'volc.speech.dialog'
-    DOUBAO_REALTIME_APP_KEY: str = 'PlgvMymc7f3tQnJ6'
+    DOUBAO_REALTIME_APP_KEY: str = 'qoj4DWBdfyPzAsnWn6HM3QV5h8fd52Q7'
+    DOUBAO_REALTIME_APP_ID: str = '2586586779'
+    DOUBAO_REALTIME_ACCESS_KEY: str = '-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL'
     DOUBAO_REALTIME_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/realtime/dialogue'
 
     # ── 数据库 ──
@@ -57,7 +59,7 @@ class Settings(BaseSettings):
     # ── CORS ──
     # 逗号分隔的允许源列表。生产环境必须设置为具体域名，不允许 *
     # 示例: "https://app.echomuse.ai,https://admin.echomuse.ai"
-    CORS_ORIGINS: str = 'http://localhost:5173,http://localhost:3000'
+    CORS_ORIGINS: str = 'http://localhost:5173,http://localhost:5174,http://localhost:3000'
 
     # ── 文件 ──
     # 上传文件最大大小 (字节)，默认 20MB

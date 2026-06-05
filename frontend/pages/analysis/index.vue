@@ -1,7 +1,12 @@
 <template>
   <view class="page">
     <AuroraBg />
-    <view class="content em-safe-top em-safe-bottom">
+    <scroll-view
+      scroll-y
+      class="content em-safe-top em-safe-bottom"
+      :enhanced="true"
+      :show-scrollbar="false"
+    >
       <NavBar title="AI 思维分析" :back="true" />
 
       <GlassCard class="head em-fade-up">
@@ -44,7 +49,9 @@
           <text v-else>点击「开始分析」让 AI 思考你的灵感。</text>
         </GlassCard>
       </view>
-    </view>
+
+      <view class="spacer" />
+    </scroll-view>
   </view>
 </template>
 
@@ -92,7 +99,7 @@ function goNext() {
 
 <style lang="scss" scoped>
 .page { min-height: 100vh; position: relative; }
-.content { position: relative; z-index: 1; padding: 0 32rpx 80rpx; }
+.content { position: relative; z-index: 1; padding: 0 32rpx; height: 100vh; box-sizing: border-box; }
 
 .head { padding: 32rpx; margin-top: 16rpx; }
 .head__row { display: flex; align-items: center; gap: 24rpx; }
@@ -121,6 +128,8 @@ function goNext() {
 .grid__txt   { font-size: 26rpx; color: $em-fg-2; line-height: 1.6; white-space: pre-wrap; }
 
 .empty :deep(.glass-card) { padding: 36rpx; text-align: center; color: $em-fg-3; }
+
+.spacer { height: 100rpx; }
 
 @keyframes emFadeUp {
   from { opacity: 0; transform: translateY(24rpx); }

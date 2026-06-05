@@ -115,7 +115,9 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import AuroraBg from '@/components/AuroraBg.vue'
 import NavBar from '@/components/NavBar.vue'
 import { hapticLight, hapticMedium } from '@/utils/platform'
-import { novaChat, transcribe } from '@/services/api'
+import { novaChat } from '@/services/api'
+import { NovaWebSocket } from '@/services/api/ws-nova'
+import { ttsService } from '@/services/tts'
 
 interface NovaMessage {
   role: 'user' | 'nova'
@@ -136,6 +138,7 @@ const keyboardHeight = ref(0)
 const inputFocused = ref(false)
 const ttsPlaying = ref(false)
 const isConnected = ref(false)
+const isWsSessionReady = ref(false)
 
 const waveCount = 20
 const waveHeights = ref<number[]>(Array.from({ length: waveCount }, () => 20 + Math.random() * 50))
@@ -144,10 +147,14 @@ let waveInterval: ReturnType<typeof setInterval> | null = null
 let currentAudioCtx: UniApp.InnerAudioContext | null = null
 let _sendLock = false
 const MAX_INPUT_LEN = 1000
+const novaSessionId = 'nova-' + Date.now().toString(36)
 let recordedFilePath = ''
 let audioContext: AudioContext | null = null
-let mediaRecorder: MediaRecorder | null = null
 let audioChunks: Blob[] = []
+let audioStream: MediaStream | null = null
+
+// WebSocket
+let novaWs: NovaWebSocket | null = null
 
 const emptyHints = [
   '给我讲个关于 AI 的有趣故事',
@@ -164,8 +171,8 @@ const modeLabels: Record<string, string> = {
 }
 const modeTag = computed(() => modeLabels[novaMode.value] || '聊天中')
 
-onMounted(() => {
-  isConnected.value = true // 简单起见，先假设已连接
+onMounted(async () => {
+  await connectNovaWS()
   // #ifdef APP-PLUS
   uni.onKeyboardHeightChange((res) => {
     keyboardHeight.value = res.height > 0 ? res.height : 0
@@ -173,14 +180,70 @@ onMounted(() => {
   // #endif
 })
 
+async function connectNovaWS() {
+  try {
+    novaWs = new NovaWebSocket('/ws/nova')
+    await novaWs.connect({
+      onReady: () => {
+        console.log('[NOVA] WebSocket ready')
+        isWsSessionReady.value = true
+      },
+      onASR: (text, final) => {
+        console.log('[NOVA] ASR:', text, final)
+        if (final) {
+          asrPreview.value = text
+        } else {
+          asrPreview.value = text
+        }
+      },
+      onChatText: (text) => {
+        console.log('[NOVA] Chat text:', text)
+        messages.value.push({ role: 'nova', content: text })
+        nextTick(() => scrollToBottom())
+      },
+      onError: (message) => {
+        console.error('[NOVA] Error:', message)
+        isConnected.value = false
+        isWsSessionReady.value = false
+      },
+      onDisconnected: () => {
+        console.log('[NOVA] Disconnected')
+        isConnected.value = false
+        isWsSessionReady.value = false
+      },
+      onTTSAudio: (audio) => {
+        console.log('[NOVA] TTS audio received:', audio.byteLength)
+        playPCMAudio(audio)
+      },
+    })
+    // WebSocket 连接成功后立即发送 start 命令创建豆包会话
+    console.log('[NOVA] WebSocket connected, sending start...')
+    isConnected.value = true
+    setTimeout(() => {
+      novaWs?.sendStart()
+    }, 200)
+  } catch (e) {
+    console.error('[NOVA] WebSocket connection failed:', e)
+    isConnected.value = false
+    isWsSessionReady.value = false
+  }
+}
+
+async function reconnectNovaWS() {
+  console.log('[NOVA] Reconnecting...')
+  isConnected.value = false
+  isWsSessionReady.value = false
+  await connectNovaWS()
+}
+
 onUnmounted(() => {
   clearWaveInterval()
   stopTTS()
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    mediaRecorder.stop()
-  }
   if (audioContext) {
     audioContext.close()
+  }
+  if (novaWs) {
+    novaWs.disconnect()
   }
 })
 
@@ -238,40 +301,123 @@ function toggleInputMode() {
 
 async function doChat(text: string) {
   loading.value = true
+
   try {
     const res = await novaChat({
-      message: text,
-      sessionId: 'nova-' + Math.random().toString(36).slice(2, 10),
-      mode: novaMode.value,
-    }) as any
+      text,
+      session_id: novaSessionId,
+      current_page: 'nova',
+    })
 
-    if (res && res.response) {
+    if (res && res.reply) {
       messages.value.push({
         role: 'nova',
-        content: res.response,
+        content: res.reply,
         mode: res.mode,
       })
       novaMode.value = res.mode || 'casual'
       await nextTick(() => scrollToBottom())
 
-      if (res.speech) {
-        await playTTS(res.speech)
-      }
+      ttsService.speakChatReply(res.tts_text || res.reply)
     } else {
+      const fallback = '抱歉，我暂时无法回复，请稍后再试。'
       messages.value.push({
         role: 'nova',
-        content: res?.response || '抱歉，我暂时无法回复，请稍后再试。',
+        content: fallback,
       })
+      ttsService.speakNotification(fallback)
     }
   } catch (err) {
     console.error('[NOVA] 聊天错误:', err)
+    const fallback = '抱歉，我暂时无法回复，请稍后再试。'
     messages.value.push({
       role: 'nova',
-      content: '抱歉，我暂时无法回复，请稍后再试。',
+      content: fallback,
     })
+    ttsService.speakNotification(fallback)
   } finally {
     loading.value = false
   }
+}
+
+// 流式TTS播放相关变量
+let audioContextForTTS: AudioContext | null = null
+let audioBufferQueue: ArrayBuffer[] = []
+let isPlayingTTS: boolean = false
+let currentTTSOffset: number = 0
+
+function playPCMAudio(audioData: ArrayBuffer) {
+  ttsPlaying.value = true
+  
+  try {
+    if (!audioContextForTTS) {
+      audioContextForTTS = new (window.AudioContext || (window as any).webkitAudioContext)()
+    }
+    
+    // 将音频数据加入队列
+    audioBufferQueue.push(audioData)
+    
+    // 如果当前没有在播放，开始播放队列
+    if (!isPlayingTTS) {
+      playAudioQueue()
+    }
+  } catch (err) {
+    console.error('[NOVA] PCM 播放错误:', err)
+    ttsPlaying.value = false
+  }
+}
+
+async function playAudioQueue() {
+  if (!audioContextForTTS || audioBufferQueue.length === 0) {
+    isPlayingTTS = false
+    ttsPlaying.value = false
+    return
+  }
+  
+  isPlayingTTS = true
+  
+  const audioData = audioBufferQueue.shift()!
+  const audioBuffer = audioContextForTTS.createBuffer(1, audioData.byteLength / 2, 24000)
+  const channelData = audioBuffer.getChannelData(0)
+  
+  const data = new Int16Array(audioData)
+  for (let i = 0; i < data.length; i++) {
+    channelData[i] = data[i] / 32768
+  }
+  
+  const source = audioContextForTTS.createBufferSource()
+  source.buffer = audioBuffer
+  source.connect(audioContextForTTS.destination)
+  
+  // 播放完这一段后，继续播放下一段
+  source.onended = () => {
+    playAudioQueue()
+  }
+  
+  source.start()
+}
+
+function stopTTS() {
+  // 停止TTS并清空队列
+  ttsService.stop()
+  if (currentAudioCtx) {
+    currentAudioCtx.stop()
+    currentAudioCtx.destroy()
+    currentAudioCtx = null
+  }
+  
+  // 停止流式TTS播放
+  audioBufferQueue = []
+  isPlayingTTS = false
+  if (audioContextForTTS) {
+    audioContextForTTS.close()
+    audioContextForTTS = null
+  }
+  
+  // 发送打断命令给后端
+  novaWs?.sendInterrupt()
+  
+  ttsPlaying.value = false
 }
 
 async function playTTS(audioBase64: string) {
@@ -280,7 +426,8 @@ async function playTTS(audioBase64: string) {
 
   try {
     // #ifdef APP-PLUS
-    const tempFilePath = `${uni.env.USER_DATA_PATH}/tts_${Date.now()}.wav`
+    const userDataPath = (uni as any).env?.USER_DATA_PATH || ''
+    const tempFilePath = `${userDataPath}/tts_${Date.now()}.wav`
     const audioData = uni.base64ToArrayBuffer(audioBase64)
     await uni.getFileSystemManager().writeFile({
       filePath: tempFilePath,
@@ -331,17 +478,20 @@ async function playTTS(audioBase64: string) {
   }
 }
 
-function stopTTS() {
-  if (currentAudioCtx) {
-    currentAudioCtx.stop()
-    currentAudioCtx.destroy()
-    currentAudioCtx = null
-  }
-  ttsPlaying.value = false
-}
-
 function startRecording() {
   if (isRecording.value || loading.value) return
+  
+  // 如果正在播放TTS，先打断
+  if (ttsPlaying.value) {
+    stopTTS()
+  }
+  
+  // 检查 WebSocket 会话是否就绪
+  if (!isWsSessionReady.value) {
+    uni.showToast({ title: '请等待连接就绪', icon: 'none' })
+    return
+  }
+
   isRecording.value = true
   recordingStatus.value = '正在听…'
   asrPreview.value = ''
@@ -349,88 +499,53 @@ function startRecording() {
   startWaveAnimation()
   hapticLight()
 
-  // #ifdef APP-PLUS
-  const recorder = uni.getRecorderManager()
-  recorder.onStart(() => {
-    console.log('[NOVA] 录音开始')
-  })
-  recorder.onStop((res) => {
-    console.log('[NOVA] 录音结束:', res)
-    recordedFilePath = res.tempFilePath
-    handleRecordingComplete()
-  })
-  recorder.onError((err) => {
-    console.error('[NOVA] 录音错误:', err)
-    uni.showToast({ title: '录音失败', icon: 'none' })
-    resetRecording()
-  })
-  recorder.start({
-    duration: 60000,
-    sampleRate: 16000,
-    numberOfChannels: 1,
-    encodeBitRate: 48000,
-    format: 'wav',
-  })
-  // #endif
-
-  // #ifdef H5
+  // 统一使用 Web Audio API 进行实时 PCM 流式发送（H5 和 APP 均支持）
   console.log('[NOVA] 开始获取麦克风权限...')
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
     console.log('[NOVA] 麦克风权限获取成功')
-    audioContext = new AudioContext()
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : 'audio/webm'
-    mediaRecorder = new MediaRecorder(stream, { mimeType })
-    console.log('[NOVA] MediaRecorder 已创建')
-    
-    mediaRecorder.ondataavailable = (e) => {
-      console.log('[NOVA] 收到音频数据块:', e.data.size, 'bytes')
-      if (e.data.size > 0) {
-        audioChunks.push(e.data)
+
+    audioContext = new AudioContext({ sampleRate: 16000 })
+    const source = audioContext.createMediaStreamSource(stream)
+
+    const processor = audioContext.createScriptProcessor(4096, 1, 1)
+    processor.onaudioprocess = (e) => {
+      if (!isRecording.value) return
+      const inputData = e.inputBuffer.getChannelData(0)
+      const int16Array = new Int16Array(inputData.length)
+      for (let i = 0; i < inputData.length; i++) {
+        int16Array[i] = Math.max(-32768, Math.min(32767, inputData[i] * 32768))
       }
+      novaWs?.sendAudio(int16Array.buffer)
     }
-    
-    mediaRecorder.onstop = async () => {
-      console.log('[NOVA] 录音停止，处理音频...')
-      stream.getTracks().forEach(t => t.stop())
-      
-      if (audioChunks.length > 0) {
-        const blob = new Blob(audioChunks, { type: mimeType })
-        recordedFilePath = URL.createObjectURL(blob)
-        console.log('[NOVA] 音频 Blob 创建完成，大小:', blob.size, 'bytes')
-        await handleRecordingComplete()
-      } else {
-        console.warn('[NOVA] 没有音频数据')
-        resetRecording()
-      }
-    }
-    
-    mediaRecorder.start(200)
-    console.log('[NOVA] 录音已开始')
+    source.connect(processor)
+    processor.connect(audioContext.destination)
+
+    stream.getTracks().forEach((track) => {
+      track.onended = () => { console.log('[NOVA] 音频流关闭') }
+    })
+    audioStream = stream
+    console.log('[NOVA] 录音已开始，实时发送音频')
   }).catch(err => {
-    console.error('[NOVA] H5 录音权限错误:', err)
+    console.error('[NOVA] 录音权限错误:', err)
     uni.showToast({ title: '无法获取麦克风权限: ' + (err as Error).message, icon: 'none' })
     resetRecording()
   })
-  // #endif
 }
 
 function stopRecording() {
   if (!isRecording.value) return
   recordingStatus.value = '正在处理…'
 
-  // #ifdef APP-PLUS
-  const recorder = uni.getRecorderManager()
-  recorder.stop()
-  // #endif
-
-  // #ifdef H5
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    console.log('[NOVA] 停止录音...')
-    mediaRecorder.stop()
+  // 停止音频流（H5 和 APP 统一使用 Web Audio API）
+  if (audioStream) {
+    audioStream.getTracks().forEach(track => track.stop())
+    audioStream = null
   }
-  // #endif
+  // 关闭音频上下文
+  if (audioContext) {
+    audioContext.close()
+    audioContext = null
+  }
 }
 
 function resetRecording() {
@@ -439,45 +554,21 @@ function resetRecording() {
   asrPreview.value = ''
   clearWaveInterval()
   audioChunks = []
+  recordedFilePath = ''
 }
 
-async function handleRecordingComplete() {
-  if (!recordedFilePath) {
+function handleRecordingComplete() {
+  if (!isWsSessionReady.value) {
+    uni.showToast({ title: '请等待连接就绪', icon: 'none' })
     resetRecording()
     return
   }
 
-  try {
-    console.log('[NOVA] 开始转写录音...')
-    recordingStatus.value = '正在转写…'
-    hapticMedium()
-
-    const uploadResult = await transcribe(recordedFilePath)
-    console.log('[NOVA] 转写结果:', uploadResult)
-
-    if (uploadResult && uploadResult.text) {
-      const transcribed = uploadResult.text
-      asrPreview.value = transcribed
-
-      messages.value.push({ role: 'user', content: transcribed })
-      await nextTick(() => scrollToBottom())
-      await doChat(transcribed)
-    } else {
-      uni.showToast({ title: '转写失败，请重试', icon: 'none' })
-    }
-  } catch (err) {
-    console.error('[NOVA] 转写错误:', err)
-    uni.showToast({ title: '转写失败，请重试', icon: 'none' })
-  } finally {
-    // 清理 H5 Blob URL
-    // #ifdef H5
-    if (recordedFilePath && recordedFilePath.startsWith('blob:')) {
-      URL.revokeObjectURL(recordedFilePath)
-    }
-    // #endif
-    resetRecording()
-    recordedFilePath = ''
-  }
+  recordingStatus.value = '正在发送…'
+  
+  // 告诉豆包用户说完了
+  novaWs?.sendStop()
+  hapticMedium()
 }
 </script>
 

@@ -19,6 +19,9 @@ class TaskEngine:
             'analyze': self._task_analyze,
             'generate_content': self._task_generate_content,
             'generate_images': self._task_generate_images,
+            'generate_video': self._task_generate_video,
+            'generate_audio': self._task_generate_audio,
+            'generate_ppt': self._task_generate_ppt,
             'chat': self._task_chat,
             'summarize': self._task_summarize,
         }
@@ -104,6 +107,73 @@ class TaskEngine:
         prompt = text[:200]
         _, images = await generate_images(prompt, 2, 'cinematic')
         return {'prompt': prompt, 'images': images}
+    
+    async def _task_generate_video(self, text: str, context: Dict) -> Dict:
+        """视频方案生成任务 —— 用 LLM 生成视频脚本和参数建议。"""
+        analysis = context.get('analyze', {})
+        analysis_summary = ''
+        if analysis:
+            items = '\n'.join(f'- {k}: {v}' for k, v in analysis.items() if v)
+            analysis_summary = f'已有分析：\n{items}\n'
+        prompt = (
+            f'请根据以下创意主题，生成一个短视频的创作方案，包括：\n'
+            f'1. 视频标题\n2. 视频脚本（每段含画面描述和配音文案）\n'
+            f'3. 推荐风格（cinematic/anime/realistic/minimal）\n'
+            f'4. 推荐时长（5/8/15秒）\n'
+            f'5. AI 生图/生视频的英文 Prompt\n\n'
+            f'{analysis_summary}用户创意：{text}'
+        )
+        msgs = [{'role': 'user', 'content': prompt}]
+        raw = await llm.chat(msgs, temperature=0.8)
+        title = raw.splitlines()[0].lstrip('#').strip() if raw else '视频创作方案'
+        return {
+            'title': title,
+            'script': raw,
+            'prompt': text[:200],
+            'generated_at': int(time.time() * 1000),
+        }
+
+    async def _task_generate_audio(self, text: str, context: Dict) -> Dict:
+        """音乐方案生成任务 —— 用 LLM 生成音乐创作建议。"""
+        prompt = (
+            f'请根据以下创意主题，为AI音乐生成设计一个方案：\n'
+            f'1. 音乐风格（cinematic/ambient/electronic/lofi/classical）\n'
+            f'2. 情绪基调\n3. 推荐时长（30/60/120秒）\n'
+            f'4. 英文 Prompt（适合 Suno/Udio 等 AI 音乐生成）\n\n'
+            f'用户创意：{text}'
+        )
+        msgs = [{'role': 'user', 'content': prompt}]
+        raw = await llm.chat(msgs, temperature=0.8)
+        title = raw.splitlines()[0].lstrip('#').strip() if raw else '音乐创作方案'
+        return {
+            'title': title,
+            'description': raw,
+            'prompt': text[:200],
+            'generated_at': int(time.time() * 1000),
+        }
+
+    async def _task_generate_ppt(self, text: str, context: Dict) -> Dict:
+        """PPT 大纲生成任务 —— 用 LLM 生成演示文稿结构和内容。"""
+        analysis = context.get('analyze', {})
+        analysis_summary = ''
+        if analysis:
+            items = '\n'.join(f'- {k}: {v}' for k, v in analysis.items() if v)
+            analysis_summary = f'已有分析：\n{items}\n'
+        prompt = (
+            f'请生成一份 8 页的演示文稿大纲（Markdown 格式）：\n'
+            f'- 每页含：## 标题 + 3-5 个要点\n'
+            f'- 结构：封面 → 背景 → 方案 → 优势 → 路线图 → 资源 → 总结\n'
+            f'{analysis_summary}演讲主题：{text}'
+        )
+        msgs = [{'role': 'user', 'content': prompt}]
+        raw = await llm.chat(msgs, temperature=0.7)
+        title = raw.splitlines()[0].lstrip('#').strip() if raw else 'PPT大纲'
+        return {
+            'title': title,
+            'markdown': raw,
+            'pages': 8,
+            'generated_at': int(time.time() * 1000),
+        }
     
     async def _task_chat(self, text: str, context: Dict) -> Dict:
         """对话任务"""

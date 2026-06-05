@@ -11,6 +11,9 @@ class IntentType(str, Enum):
     ANALYSIS = "analysis"      # AI分析
     BLOG = "blog"              # 博客生成
     IMAGE = "image"            # 图像生成
+    VIDEO = "video"            # 视频生成
+    MUSIC = "music"            # 音乐/音频生成
+    PPT = "ppt"                # 演示文稿生成
     CHAT = "chat"              # 普通对话
     TRANSCRIBE = "transcribe"  # 仅转写
     IDEA = "idea"              # 灵感记录
@@ -75,8 +78,9 @@ class IntentService:
     def _simple_intent_match(self, text: str) -> IntentResult:
         """简单规则匹配意图（备用方案）"""
         text_lower = text.lower()
-        
-        if '分析' in text_lower or '评估' in text_lower or '维度' in text_lower:
+        t = text_lower
+
+        if '分析' in t or '评估' in t or '维度' in t:
             return IntentResult(
                 intents=[IntentType.ANALYSIS],
                 primary_intent=IntentType.ANALYSIS,
@@ -84,8 +88,35 @@ class IntentService:
                 title="AI分析",
                 confidence=0.8
             )
-        
-        if '写' in text_lower or '博客' in text_lower or '文章' in text_lower or '创作' in text_lower:
+
+        if '视频' in t or '短片' in t or '剪辑' in t or '动画' in t or 'movie' in t:
+            return IntentResult(
+                intents=[IntentType.VIDEO],
+                primary_intent=IntentType.VIDEO,
+                summary=text[:50],
+                title="视频创作",
+                confidence=0.8
+            )
+
+        if '音乐' in t or 'bgm' in t or '配乐' in t or '作曲' in t or '音频' in t:
+            return IntentResult(
+                intents=[IntentType.MUSIC],
+                primary_intent=IntentType.MUSIC,
+                summary=text[:50],
+                title="音乐创作",
+                confidence=0.8
+            )
+
+        if 'ppt' in t or '幻灯片' in t or '演示文稿' in t:
+            return IntentResult(
+                intents=[IntentType.PPT],
+                primary_intent=IntentType.PPT,
+                summary=text[:50],
+                title="PPT生成",
+                confidence=0.8
+            )
+
+        if '写' in t or '博客' in t or '文章' in t or '创作' in t:
             return IntentResult(
                 intents=[IntentType.BLOG],
                 primary_intent=IntentType.BLOG,
@@ -93,8 +124,8 @@ class IntentService:
                 title="内容创作",
                 confidence=0.8
             )
-        
-        if '图片' in text_lower or '生成' in text_lower or '画' in text_lower:
+
+        if '图片' in t or '生成' in t or '画' in t:
             return IntentResult(
                 intents=[IntentType.IMAGE],
                 primary_intent=IntentType.IMAGE,
@@ -135,6 +166,9 @@ class IntentService:
             IntentType.ANALYSIS: ['analyze', 'summarize'],
             IntentType.BLOG: ['analyze', 'generate_content', 'generate_images'],
             IntentType.IMAGE: ['generate_images'],
+            IntentType.VIDEO: ['analyze', 'generate_video'],
+            IntentType.MUSIC: ['analyze', 'generate_audio'],
+            IntentType.PPT: ['analyze', 'generate_ppt'],
             IntentType.CHAT: ['chat'],
             IntentType.IDEA: ['analyze', 'summarize'],
             IntentType.TODO: ['analyze', 'summarize'],

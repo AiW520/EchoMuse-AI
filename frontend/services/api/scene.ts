@@ -22,6 +22,8 @@ export interface ScenePoi {
   rating: string
   cost: string
   photos: string[]
+  longitude: number | null
+  latitude: number | null
 }
 
 export interface ScenePoiResult {
@@ -86,6 +88,24 @@ export interface AISceneResult {
   elapsed_ms: number
 }
 
+export interface DiscoverItem {
+  title: string
+  category: string
+  poi_name: string
+  reason: string
+  distance: string
+  latitude: number | null
+  longitude: number | null
+}
+
+export interface DiscoverResult {
+  discoveries: DiscoverItem[]
+  voice_text: string
+  message: string
+  elapsed_ms: number
+  total_pois: number
+}
+
 export interface InspireResult {
   spark: string
   result: AISceneContent
@@ -125,6 +145,16 @@ export const sceneApi = {
       method: 'POST',
       data: { longitude, latitude, text, radius },
       timeout: 120000
+    })
+  },
+
+  /** 周边发现 */
+  discover(longitude: number, latitude: number, radius = 3000): Promise<DiscoverResult> {
+    return request({
+      url: '/scene/discover',
+      method: 'POST',
+      data: { longitude, latitude, radius },
+      timeout: 30000
     })
   },
 

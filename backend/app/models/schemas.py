@@ -77,3 +77,4 @@ class Envelope(BaseModel):
     ok: bool = True
     data: Any | None = None
     error: str | None = None
+    elapsed_ms: int = 0

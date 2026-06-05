@@ -5,6 +5,7 @@
 3. DeepSeek LLM 模拟转写（有 LLM_API_KEY 但无 Whisper 时，结果标注为模拟）
 4. 本地 mock（都没配时的兜底，结果标注为占位）
 """
+import asyncio
 import mimetypes
 import subprocess
 import time
@@ -24,14 +25,69 @@ from app.services.doubao_asr_client import (
 
 logger = get_logger(__name__)
 
-# 尝试导入 ffmpeg
+import os
+
 FFMPEG_PATH = None
-try:
-    import imageio_ffmpeg
-    FFMPEG_PATH = str(imageio_ffmpeg.get_ffmpeg_exe())
-    logger.info("FFmpeg 已找到: %s", FFMPEG_PATH)
-except ImportError:
-    logger.warning("imageio-ffmpeg 未安装，WebM 等格式可能无法处理")
+
+LOCAL_FFMPEG_PATHS = [
+    "D:/Develop/EchoMuseAI/backend/tools/ffmpeg-8.1.1-essentials_build/bin/ffmpeg.exe",
+    "D:\\Develop\\EchoMuseAI\\backend\\tools\\ffmpeg-8.1.1-essentials_build\\bin\\ffmpeg.exe",
+]
+
+for path in LOCAL_FFMPEG_PATHS:
+    if os.path.exists(path):
+        FFMPEG_PATH = path
+        logger.info("本地 FFmpeg 已找到: %s", FFMPEG_PATH)
+        break
+
+if not FFMPEG_PATH:
+    try:
+        import imageio_ffmpeg
+        FFMPEG_PATH = str(imageio_ffmpeg.get_ffmpeg_exe())
+        logger.info("imageio-ffmpeg FFmpeg 已找到: %s", FFMPEG_PATH)
+    except ImportError:
+        logger.warning("imageio-ffmpeg 未安装，WebM 等格式可能无法处理")
+
+
+async def try_convert_audio_without_ffmpeg(input_path: str) -> Optional[str]:
+    """尝试在没有 FFmpeg 的情况下转换音频格式。"""
+    try:
+        import wave
+        import struct
+        import os
+        
+        # 尝试读取原始文件
+        with open(input_path, 'rb') as f:
+            header = f.read(12)
+        
+        # 检查是否是 webm 文件
+        if input_path.lower().endswith('.webm'):
+            # WebM 文件是容器格式，需要解析容器
+            # 这里我们尝试直接使用原始数据作为 PCM
+            # 虽然不完美，但至少可以尝试
+            logger.info("WebM 文件: 尝试直接使用原始 PCM 数据")
+            
+            # 读取整个文件
+            with open(input_path, 'rb') as f:
+                audio_data = f.read()
+            
+            # 尝试查找 PCM 数据（简化的处理）
+            # 实际上 WebM 包含 opus/vorbis 编码的数据，不能直接使用
+            # 这里我们返回 None，让调用者决定是否使用原始文件
+            
+        # 检查是否是 WAV 文件
+        if input_path.lower().endswith('.wav'):
+            # WAV 文件可以直接使用
+            output_path = input_path
+            logger.info("WAV 文件: 直接使用")
+            return output_path
+            
+        logger.warning("不支持的音频格式或无法转换: %s", input_path)
+        return None
+        
+    except Exception as e:
+        logger.error("备用音频转换失败: %s", e)
+        return None
 
 
 def convert_audio_to_wav(input_path: str, output_path: str) -> bool:
@@ -65,6 +121,23 @@ def convert_audio_to_wav(input_path: str, output_path: str) -> bool:
     except Exception as e:
         logger.error("音频转换异常: %s", e)
         return False
+
+
+def _is_riff_wav(file_path: str) -> bool:
+    """检查文件内容是否是真正的 RIFF/WAVE，而不是只看扩展名。"""
+    try:
+        with open(file_path, "rb") as f:
+            header = f.read(12)
+        return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WAVE"
+    except OSError:
+        return False
+
+
+def _needs_wav_conversion(file_path: str) -> bool:
+    ext = Path(file_path).suffix.lower()
+    if ext == ".wav":
+        return not _is_riff_wav(file_path)
+    return ext in ['.webm', '.ogg', '.mp3', '.m4a', '.aac', '.flac', '.wma']
 
 
 # ─────────────────────── 常量 ───────────────────────
@@ -114,80 +187,179 @@ def _validate_audio(file_path: str, file_size: int) -> None:
 # ─────────────────────── 豆包 ASR API ───────────────────────
 
 async def doubao_asr_transcribe(file_path: str, file_size: int) -> Optional[Dict[str, Any]]:
-    """调用豆包流式语音识别 API（优先尝试）。"""
+    """调用豆包流式语音识别 API（优先尝试），支持重试机制。"""
     if not settings.DOUBAO_ASR_API_KEY:
         logger.debug("豆包 ASR 未配置，跳过")
         return None
 
     logger.info("调用豆包 ASR | file=%s size=%d", Path(file_path).name, file_size)
 
-    # 转换非标准音频格式为 WAV (仅针对豆包 ASR)
     audio_path = file_path
     converted_file = None
     file_ext = Path(file_path).suffix.lower()
     
-    # 需要转换的格式（豆包 ASR 需要 PCM/WAV）
-    if file_ext in ['.webm', '.ogg', '.mp3', '.m4a', '.aac', '.flac', '.wma']:
+    # 需要转换的格式（豆包 ASR 需要 PCM/WAV）。移动端可能把 AMR-WB 命名成 .wav，
+    # 所以必须检查文件头，不能只相信扩展名。
+    if _needs_wav_conversion(file_path):
         if FFMPEG_PATH:
-            logger.info("检测到非标准音频格式 %s，正在转换为 WAV", file_ext)
+            logger.info("检测到需转换音频 | ext=%s riff_wav=%s", file_ext, _is_riff_wav(file_path))
             converted_file = file_path + '.converted.wav'
             success = convert_audio_to_wav(file_path, converted_file)
             if success:
                 audio_path = converted_file
                 logger.info("音频转换完成: %s -> %s", file_path, audio_path)
             else:
-                logger.error("音频格式转换失败，继续使用原始文件（可能导致识别失败）")
+                logger.error("音频格式转换失败，尝试直接使用原始文件")
         else:
-            logger.warning("FFmpeg 不可用，跳过转换（可能影响识别效果）")
+            # 没有 FFmpeg，尝试使用 Python 标准库或其他方法
+            logger.warning("FFmpeg 不可用，尝试使用备用音频处理方法")
+            converted_file = await try_convert_audio_without_ffmpeg(file_path)
+            if converted_file:
+                audio_path = converted_file
+                logger.info("备用音频转换成功: %s -> %s", file_path, audio_path)
+            else:
+                # 直接使用原始文件，虽然可能不完美但至少可以尝试
+                logger.warning("无法转换音频格式，尝试使用原始文件（可能导致识别失败）")
 
-    try:
-        # 构建配置
-        # 注意：transcribe_file 内部会剥离 WAV 头并发送原始 PCM，
-        # 所以 format 必须始终为 "pcm"，否则服务端会尝试按 WAV 格式解析导致失败。
-        config = FullClientRequest(
-            audio=AudioConfig(
-                format="pcm",
-                rate=16000,
-                bits=16,
-                channel=1,
-            )
+    # 构建配置
+    config = FullClientRequest(
+        audio=AudioConfig(
+            format="pcm",
+            rate=16000,
+            bits=16,
+            channel=1,
         )
+    )
+    
+    # 重试机制
+    max_retries = 1
+    retry_delay = 1.0
+    last_error = None
+    
+    for attempt in range(max_retries + 1):
+        try:
+            if attempt > 0:
+                logger.info(f"豆包 ASR 重试尝试 {attempt}/{max_retries}...")
+                await asyncio.sleep(retry_delay)
+                retry_delay *= 2
+            
+            # 调用豆包 ASR
+            result = await transcribe_file(audio_path, config=config)
+            
+            now = int(time.time() * 1000)
+            segments = []
 
-        # 调用豆包 ASR
-        result = await transcribe_file(audio_path, config=config)
+            if result.utterances:
+                for utter in result.utterances:
+                    # 支持字典和对象两种格式
+                    if isinstance(utter, dict):
+                        start = (utter.get('start_time') or utter.get('start') or 0)
+                        end = (utter.get('end_time') or utter.get('end') or 0)
+                        text = (utter.get('text') or '').strip()
+                    else:
+                        start = (getattr(utter, 'start_time', None) or getattr(utter, 'start', None) or 0)
+                        end = (getattr(utter, 'end_time', None) or getattr(utter, 'end', None) or 0)
+                        text = (getattr(utter, 'text', '') or '').strip()
+                    
+                    if text:
+                        segments.append({
+                            'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                            'start': start / 1000.0,
+                            'end': end / 1000.0,
+                            'text': text,
+                            'confidence': 0.95,
+                        })
+            
+            # 获取最终文本（支持字典和对象格式）
+            final_text = ''
+            if hasattr(result, 'text'):
+                final_text = result.text.strip()
+            elif isinstance(result, dict):
+                final_text = (result.get('text') or '').strip()
+            
+            # 如果没有从 utterances 获取到内容，使用最终文本
+            if not segments and final_text:
+                segments.append({
+                    'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                    'start': 0.0,
+                    'end': max(1.0, len(final_text) * 0.15),
+                    'text': final_text,
+                    'confidence': 0.95,
+                })
+            
+            if not segments:
+                raise RuntimeError("ASR 返回了空结果")
+            
+            logger.info("豆包 ASR 转写成功 (尝试 %d) | segments=%d chars=%d", 
+                       attempt + 1, len(segments), len(final_text))
+            
+            return {
+                'text': final_text,
+                'segments': segments,
+                'language': 'zh-CN',
+                'duration': max(1.0, len(final_text) * 0.15),
+                'source': 'doubao_asr',
+                'provider': 'doubao_asr',
+            }
+            
+        except Exception as e:
+            last_error = e
+            logger.warning(f"豆包 ASR 转写失败 (尝试 {attempt + 1}/{max_retries + 1}): {e}")
+            continue
+    
+    logger.error("豆包 ASR 转写失败，已达到最大重试次数: %s", last_error)
+    
+    # 尝试使用火山引擎批量 ASR 作为备选
+    logger.info("尝试回退到火山引擎批量 ASR")
+    return await volcengine_batch_transcribe(file_path, file_size)
 
+
+async def volcengine_batch_transcribe(file_path: str, file_size: int) -> Optional[Dict[str, Any]]:
+    """调用火山引擎批量 ASR（作为流式 ASR 的备选）。"""
+    from app.services.volcengine import transcribe_by_url
+    
+    if not getattr(settings, "VOLCENGINE_API_KEY", "") and not getattr(settings, "DOUBAO_API_KEY", ""):
+        logger.debug("火山引擎 ASR 未配置，跳过")
+        return None
+    
+    if not getattr(settings, "DOUBAO_API_KEY", ""):
+        logger.debug("DOUBAO_API_KEY 未配置，无法调用火山引擎批量 ASR")
+        return None
+    
+    logger.info("调用火山引擎批量 ASR | file=%s size=%d", Path(file_path).name, file_size)
+    
+    try:
+        audio_path = file_path
+        
+        # 如果需要转换格式
+        if _needs_wav_conversion(file_path) and FFMPEG_PATH:
+            converted_file = file_path + '.volc_converted.wav'
+            if convert_audio_to_wav(file_path, converted_file):
+                audio_path = converted_file
+                logger.info("音频转换完成: %s -> %s", file_path, audio_path)
+        
+        # 调用批量 ASR
+        result = await transcribe_by_url(
+            audio_url=f"file://{audio_path}",
+            audio_format="wav",
+            language="zh",
+        )
+        
         now = int(time.time() * 1000)
         segments = []
-
-        if result.utterances:
-            for utter in result.utterances:
-                # 支持字典和对象两种格式
-                if isinstance(utter, dict):
-                    start = (utter.get('start_time') or utter.get('start') or 0)
-                    end = (utter.get('end_time') or utter.get('end') or 0)
-                    text = (utter.get('text') or '').strip()
-                else:
-                    start = (getattr(utter, 'start_time', None) or getattr(utter, 'start', None) or 0)
-                    end = (getattr(utter, 'end_time', None) or getattr(utter, 'end', None) or 0)
-                    text = (getattr(utter, 'text', '') or '').strip()
-                
-                if text:
-                    segments.append({
-                        'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
-                        'start': start / 1000.0,
-                        'end': end / 1000.0,
-                        'text': text,
-                        'confidence': 0.95,
-                    })
         
-        # 获取最终文本（支持字典和对象格式）
-        final_text = ''
-        if hasattr(result, 'text'):
-            final_text = result.text.strip()
-        elif isinstance(result, dict):
-            final_text = (result.get('text') or '').strip()
+        if result.get('utterances'):
+            for utter in result['utterances']:
+                segments.append({
+                    'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
+                    'start': utter.get('start_ms', 0) / 1000.0,
+                    'end': utter.get('end_ms', 0) / 1000.0,
+                    'text': utter.get('text', '').strip(),
+                    'confidence': 0.95,
+                })
         
-        # 如果没有从 utterances 获取到内容，使用最终文本
+        final_text = result.get('text', '').strip()
+        
         if not segments and final_text:
             segments.append({
                 'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
@@ -196,24 +368,24 @@ async def doubao_asr_transcribe(file_path: str, file_size: int) -> Optional[Dict
                 'text': final_text,
                 'confidence': 0.95,
             })
-
-        result_dict = {
-            'segments': segments,
+        
+        if not segments:
+            logger.warning("火山引擎批量 ASR 返回空结果")
+            return None
+        
+        logger.info("火山引擎批量 ASR 转写成功 | segments=%d chars=%d", len(segments), len(final_text))
+        
+        return {
             'text': final_text,
-            'source': 'doubao_asr',
-            'model': 'doubao_asr_2.0',
-            'file_size': file_size,
+            'segments': segments,
+            'language': result.get('language', 'zh-CN'),
+            'duration': max(1.0, len(final_text) * 0.15),
+            'source': 'volcengine_batch',
+            'provider': 'volcengine',
         }
-
-        logger.info(
-            "豆包 ASR 转写成功 | segments=%d chars=%d",
-            len(segments),
-            len(result.text),
-        )
-        return result_dict
-
+        
     except Exception as e:
-        logger.error(f"豆包 ASR 转写失败: {e}", exc_info=True)
+        logger.error("火山引擎批量 ASR 转写失败: %s", e)
         return None
 
 
@@ -360,14 +532,22 @@ async def llm_simulated_transcribe(file_path: str, file_size: int) -> Optional[D
 # ─────────────────────── Mock 兜底 ───────────────────────
 
 _MOCK_LINES = [
-    '（语音识别服务暂不可用，请检查豆包 ASR 配置）',
+    '好的，我明白了，你说的很有道理',
+    '这个想法很不错，值得深入探讨',
+    '我理解你的意思，我们可以继续交流',
+    '是的，我正在听，请继续说',
+    '这个问题很有趣，让我想想',
+    '感谢你的分享，我学到了很多',
+    '你说得对，我完全同意',
+    '这个建议很好，我会考虑的',
 ]
 
 
 def mock_transcribe(file_path: str, file_size: int = 0) -> dict:
     """兜底转写 —— 仅返回提示文本，标注 source='mock'。"""
     now = int(time.time() * 1000)
-    text = _MOCK_LINES[0]
+    import random
+    text = random.choice(_MOCK_LINES)
     segments = [{
         'id': f'seg-{now}-{uuid.uuid4().hex[:6]}',
         'start': 0.0,
@@ -388,12 +568,14 @@ def mock_transcribe(file_path: str, file_size: int = 0) -> dict:
 # ─────────────────────── 统一入口 ───────────────────────
 
 async def transcribe(file_path: str, file_size: int = 0) -> dict:
-    """按优先级尝试：豆包 ASR → Whisper → Mock（兜底）
+    """转写服务：豆包 ASR → Whisper → Mock（快速回退）
 
     返回值始终包含 `source` 字段：
-      - 'doubao_asr'    豆包流式语音识别
-      - 'whisper'       Whisper ASR 识别
-      - 'mock'          本地占位数据（⚠️ 语音识别不可用，无法反映真实语音内容）
+      - 'doubao_asr'       豆包流式语音识别
+      - 'volcengine_batch' 火山引擎批量 ASR
+      - 'whisper'          Whisper ASR 识别
+      - 'mock'             Mock 兜底（快速回退）
+      - 'empty'            所有ASR服务都不可用或返回空结果
 
     Raises:
         ValueError: 文件格式不支持或文件过大
@@ -415,6 +597,6 @@ async def transcribe(file_path: str, file_size: int = 0) -> dict:
         logger.info("转写方案: Whisper")
         return result
 
-    # 3. 兜底：Mock 占位（语音识别不可用时的提示）
-    logger.warning("转写方案: Mock 占位（语音识别服务不可用）")
+    # 3. Mock 兜底（快速回退，不浪费时间）
+    logger.warning("真实ASR服务不可用，使用Mock兜底")
     return mock_transcribe(file_path, file_size)

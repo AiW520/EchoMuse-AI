@@ -5,9 +5,12 @@ import asyncio
 import traceback
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.core.db import init_db
@@ -22,6 +25,9 @@ from app.api import nova_ws as api_nova_ws
 from app.api import asr_ws as api_asr_ws
 from app.api import intent_flow as api_intent_flow
 from app.api import scene as api_scene
+from app.api import version_schedule as api_version_schedule
+from app.api import plans as api_plans
+from app.api import tts as api_tts
 
 setup_logging()
 logger = get_logger(__name__)
@@ -43,13 +49,32 @@ async def lifespan(app: FastAPI):
     await init_db()
     logger.info("数据库初始化完成")
 
+    # 初始化定时任务数据库表
+    from app.core.plan_db import init_plan_db
+    await init_plan_db()
+    logger.info("定时任务数据库初始化完成")
+
     # 启动时清理一次旧文件
     await cleanup_old_files(settings.FILE_MAX_AGE_HOURS)
 
     # 后台定期清理
     cleanup_task = asyncio.create_task(_periodic_cleanup())
 
+    # 启动定时任务调度器
+    from app.services.plan_scheduler_service import plan_scheduler
+    try:
+        await plan_scheduler.start()
+        logger.info("定时任务调度器已启动")
+    except Exception as e:
+        logger.warning("定时任务调度器启动失败（可能缺少 apscheduler）| %s", str(e))
+
     yield
+
+    # 停止调度器
+    try:
+        await plan_scheduler.stop()
+    except Exception:
+        pass
 
     cleanup_task.cancel()
     try:
@@ -137,9 +162,17 @@ app.include_router(api_projects.router,   prefix='/api', tags=['projects'])
 app.include_router(api_nova.router,       prefix='/api', tags=['nova'])
 app.include_router(api_intent_flow.router, prefix='/api', tags=['intent-flow'])
 app.include_router(api_scene.router,       prefix='/api', tags=['scene'])
+app.include_router(api_version_schedule.router)  # 版本与推荐 API
 app.include_router(api_ws.router)  # WebSocket 路由不需要 /api 前缀
 app.include_router(api_nova_ws.router, prefix='/ws')  # NOVA 实时语音 relay
 app.include_router(api_asr_ws.router, prefix='/ws')     # ASR 语音转写 relay
+app.include_router(api_plans.router, prefix='/api')  # 定时规划与语音播报
+app.include_router(api_tts.router, prefix='/api')     # 语音合成 TTS
+
+# 静态文件服务（TTS 音频等）
+static_dir = Path(__file__).resolve().parent.parent / "static"
+static_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 
 @app.get('/')

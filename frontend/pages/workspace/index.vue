@@ -210,6 +210,108 @@
           </view>
         </view>
 
+        <!-- ===== 视频生成面板 ===== -->
+        <view v-if="activeMode === 'video'" class="panel">
+          <GlassCard class="panel__card">
+            <view class="panel__head">
+              <text class="panel__title">视频创作</text>
+            </view>
+            <textarea class="img-prompt" v-model="imagePrompt"
+              placeholder="描述你想要的视频内容…" :maxlength="1000" auto-height />
+            <view class="img-options">
+              <view class="img-opt">
+                <text class="img-opt__label">风格</text>
+                <scroll-view scroll-x class="img-opt__row" show-scrollbar="false">
+                  <view v-for="s in [{key:'cinematic',label:'电影感'},{key:'anime',label:'动漫'},{key:'realistic',label:'写实'},{key:'minimal',label:'极简'}]"
+                    :key="s.key" class="opt-chip" :class="{active:videoStyle===s.key}" @tap="videoStyle=s.key">{{s.label}}</view>
+                </scroll-view>
+              </view>
+              <view class="img-opt">
+                <text class="img-opt__label">时长</text>
+                <view class="img-opt__row">
+                  <view v-for="d in [5,8,15]" :key="d" class="opt-chip" :class="{active:videoDuration===d}" @tap="videoDuration=d">{{d}}s</view>
+                </view>
+              </view>
+            </view>
+            <view class="img-gen-btn" @tap="doVideoGen"><text>{{ imageLoading ? '生成中…' : '生成视频方案' }}</text></view>
+          </GlassCard>
+          <view v-for="(v,i) in store.videos" :key="i" class="result-card">
+            <GlassCard>
+              <view class="result-card__head">
+                <view class="result-card__badge">🎬 视频</view>
+                <text class="result-card__title">{{ v.title || '视频方案' }}</text>
+              </view>
+              <text class="result-card__body">{{ v.prompt }}</text>
+            </GlassCard>
+          </view>
+        </view>
+
+        <!-- ===== PPT 生成面板 ===== -->
+        <view v-if="activeMode === 'ppt'" class="panel">
+          <GlassCard class="panel__card">
+            <view class="panel__head">
+              <text class="panel__title">PPT 大纲生成</text>
+            </view>
+            <textarea class="img-prompt" v-model="imagePrompt"
+              placeholder="输入演讲主题或内容…" :maxlength="1000" auto-height />
+            <view class="img-options">
+              <view class="img-opt">
+                <text class="img-opt__label">页数</text>
+                <view class="img-opt__row">
+                  <view v-for="n in [4,6,8,10]" :key="n" class="opt-chip" :class="{active:pptPages===n}" @tap="pptPages=n">{{n}} 页</view>
+                </view>
+              </view>
+            </view>
+            <view class="img-gen-btn" @tap="doPPTGen"><text>{{ imageLoading ? '生成中…' : '生成 PPT 大纲' }}</text></view>
+          </GlassCard>
+          <view v-for="(p,i) in store.ppts" :key="i" class="result-card">
+            <GlassCard>
+              <view class="result-card__head">
+                <view class="result-card__badge">📊 PPT</view>
+                <text class="result-card__title">{{ p.title || 'PPT 大纲' }}</text>
+                <text class="result-card__badge">{{ p.pages }} 页</text>
+              </view>
+              <text class="result-card__body">{{ p.prompt || '打开查看大纲' }}</text>
+            </GlassCard>
+          </view>
+        </view>
+
+        <!-- ===== 音频生成面板 ===== -->
+        <view v-if="activeMode === 'audio'" class="panel">
+          <GlassCard class="panel__card">
+            <view class="panel__head">
+              <text class="panel__title">音频创作</text>
+            </view>
+            <textarea class="img-prompt" v-model="imagePrompt"
+              placeholder="描述你想要的音乐风格或意境…" :maxlength="1000" auto-height />
+            <view class="img-options">
+              <view class="img-opt">
+                <text class="img-opt__label">风格</text>
+                <scroll-view scroll-x class="img-opt__row" show-scrollbar="false">
+                  <view v-for="s in [{key:'ambient',label:'氛围'},{key:'cinematic',label:'电影感'},{key:'electronic',label:'电子'},{key:'lofi',label:'LoFi'},{key:'classical',label:'古典'}]"
+                    :key="s.key" class="opt-chip" :class="{active:audioStyle===s.key}" @tap="audioStyle=s.key">{{s.label}}</view>
+                </scroll-view>
+              </view>
+              <view class="img-opt">
+                <text class="img-opt__label">时长</text>
+                <view class="img-opt__row">
+                  <view v-for="d in [30,60,120]" :key="d" class="opt-chip" :class="{active:audioDuration===d}" @tap="audioDuration=d">{{d}}s</view>
+                </view>
+              </view>
+            </view>
+            <view class="img-gen-btn" @tap="doAudioGen"><text>{{ imageLoading ? '生成中…' : '生成音乐方案' }}</text></view>
+          </GlassCard>
+          <view v-for="(a,i) in store.audios" :key="i" class="result-card">
+            <GlassCard>
+              <view class="result-card__head">
+                <view class="result-card__badge">🎵 音频</view>
+                <text class="result-card__title">{{ a.title || '音乐方案' }}</text>
+              </view>
+              <text class="result-card__body">{{ a.prompt || a.title }}</text>
+            </GlassCard>
+          </view>
+        </view>
+
         <view class="body__spacer" />
       </scroll-view>
 
@@ -239,7 +341,7 @@ const intentLabels: Record<string, string> = {
   blog: '博客创作', analysis: '可行性分析', image: '图像生成'
 }
 
-type WorkMode = 'analysis' | 'content' | 'image'
+type WorkMode = 'analysis' | 'content' | 'image' | 'video' | 'ppt' | 'audio'
 
 const activeMode = ref<WorkMode>('analysis')
 const inputText = ref(store.transcriptText || '')
@@ -251,10 +353,20 @@ const refImages = ref<string[]>([])
 const imageLoading = ref(false)
 const selectedKind = ref<ContentKind>('tech_blog')
 
+// 视频/PPT/音频参数
+const videoDuration = ref(8)
+const videoStyle = ref('cinematic')
+const pptPages = ref(8)
+const audioStyle = ref('ambient')
+const audioDuration = ref(60)
+
 const modes = [
   { key: 'analysis' as WorkMode, icon: '💡', label: '灵感分析' },
   { key: 'content' as WorkMode, icon: '📝', label: '内容创作' },
-  { key: 'image' as WorkMode, icon: '🖼', label: '图像创作' }
+  { key: 'image' as WorkMode, icon: '🖼', label: '图像创作' },
+  { key: 'video' as WorkMode, icon: '🎬', label: '视频创作' },
+  { key: 'ppt' as WorkMode, icon: '📊', label: 'PPT 生成' },
+  { key: 'audio' as WorkMode, icon: '🎵', label: '音频创作' },
 ]
 
 const imageStyles = [
@@ -294,7 +406,13 @@ const inputPlaceholder = computed(() => {
 })
 
 onMounted(() => {
-  if (store.transcriptText) {
+  // 支持 URL ?tab=video 等查询参数
+  const pages = getCurrentPages()
+  const cur = pages[pages.length - 1] as any
+  const tab = cur?.options?.tab || cur?.$page?.options?.tab
+  if (tab && modes.some(m => m.key === tab)) {
+    activeMode.value = tab as WorkMode
+  } else if (store.transcriptText) {
     inputText.value = store.transcriptText
     smartRoute(store.transcriptText)
   }
@@ -308,7 +426,13 @@ watch(inputText, (v) => {
 
 function smartRoute(text: string) {
   const t = text.toLowerCase()
-  if (/图|画|海报|封面|logo|设计|配图|插画|壁纸/.test(t)) {
+  if (/视频|短片|剪辑|动画|movie|video/.test(t)) {
+    activeMode.value = 'video'
+  } else if (/音乐|bgm|配乐|作曲|音频|music|audio|sound/.test(t)) {
+    activeMode.value = 'audio'
+  } else if (/ppt|幻灯片|演示文稿/.test(t)) {
+    activeMode.value = 'ppt'
+  } else if (/图|画|海报|封面|logo|设计|配图|插画|壁纸/.test(t)) {
     activeMode.value = 'image'
     imagePrompt.value = text
   } else if (/博客|文案|小红书|脚本|口播|文章|写/.test(t)) {
@@ -329,7 +453,9 @@ function ensureInput(): boolean {
 
 async function doAnalyze() {
   if (!ensureInput()) return
-  try { await store.runAnalysis() } catch (e: any) {
+  try {
+    await store.runAnalysis()
+  } catch (e: any) {
     uni.showToast({ icon: 'none', title: e?.message || '分析失败' })
   }
 }
@@ -384,6 +510,34 @@ function doCopy(text: string) {
   uni.showToast({ icon: 'success', title: '已复制' })
 }
 
+async function doVideoGen() {
+  const prompt = imagePrompt.value.trim() || inputText.value.trim()
+  if (!prompt) { uni.showToast({ icon: 'none', title: '请输入视频描述' }); return }
+  if (!store.transcriptText) store.setTextInput(prompt)
+  imageLoading.value = true
+  try { await store.runVideo({ duration: videoDuration.value, style: videoStyle.value, prompt }) }
+  catch (e: any) { uni.showToast({ icon: 'none', title: e?.message || '生成失败' }) }
+  finally { imageLoading.value = false }
+}
+async function doPPTGen() {
+  const prompt = imagePrompt.value.trim() || inputText.value.trim()
+  if (!prompt) { uni.showToast({ icon: 'none', title: '请输入主题' }); return }
+  if (!store.transcriptText) store.setTextInput(prompt)
+  imageLoading.value = true
+  try { await store.runPPT({ pages: pptPages.value, prompt }) }
+  catch (e: any) { uni.showToast({ icon: 'none', title: e?.message || '生成失败' }) }
+  finally { imageLoading.value = false }
+}
+async function doAudioGen() {
+  const prompt = imagePrompt.value.trim() || inputText.value.trim()
+  if (!prompt) { uni.showToast({ icon: 'none', title: '请输入音乐描述' }); return }
+  if (!store.transcriptText) store.setTextInput(prompt)
+  imageLoading.value = true
+  try { await store.runAudio({ duration: audioDuration.value, style: audioStyle.value, prompt }) }
+  catch (e: any) { uni.showToast({ icon: 'none', title: e?.message || '生成失败' }) }
+  finally { imageLoading.value = false }
+}
+
 async function saveProject() {
   const title = inputText.value.slice(0, 24) || '未命名项目'
   const summary = store.analysis?.positioning || inputText.value.slice(0, 80)
@@ -403,7 +557,7 @@ function onScrollToLower() { /* 预留：加载更多历史 */ }
 <style lang="scss" scoped>
 .page { min-height: 100vh; position: relative; }
 .content { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
-.body { flex: 1; padding: 12rpx 28rpx 0; }
+.body { flex: 1; padding: 12rpx 28rpx 180rpx; height: calc(100vh - 80rpx); overflow-y: auto; box-sizing: border-box; }
 .body__spacer { height: 140rpx; }
 
 /* Input Section */

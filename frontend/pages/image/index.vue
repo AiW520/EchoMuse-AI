@@ -1,8 +1,15 @@
 <template>
   <view class="page">
     <AuroraBg />
-    <view class="content em-safe-top em-safe-bottom">
-      <NavBar title="AI 创作工作室" :back="true" />
+    <scroll-view
+      scroll-y
+      class="content em-scroll"
+      :enhanced="true"
+      :show-scrollbar="false"
+      :scroll-with-animation="true"
+    >
+      <view class="content-inner em-safe-top em-safe-bottom">
+        <NavBar title="AI 创作工作室" :back="true" />
 
       <!-- 类型切换 -->
       <view class="tabs">
@@ -46,6 +53,17 @@
               >{{ n }}</view>
             </view>
           </view>
+          <view class="ctrl__row">
+            <text class="ctrl__label">输入主题（可选）</text>
+            <view class="ctrl__input-wrap">
+              <input
+                v-model="customPrompt"
+                class="ctrl__input"
+                placeholder="输入图像主题或描述..."
+                placeholder-class="ctrl__input-placeholder"
+              />
+            </view>
+          </view>
         </view>
 
         <!-- 视频 -->
@@ -74,6 +92,17 @@
               >{{ d }}s</view>
             </view>
           </view>
+          <view class="ctrl__row">
+            <text class="ctrl__label">输入主题（可选）</text>
+            <view class="ctrl__input-wrap">
+              <input
+                v-model="customPrompt"
+                class="ctrl__input"
+                placeholder="输入视频主题或描述..."
+                placeholder-class="ctrl__input-placeholder"
+              />
+            </view>
+          </view>
         </view>
 
         <!-- PPT -->
@@ -90,7 +119,18 @@
               >{{ p }} 页</view>
             </view>
           </view>
-          <text class="ctrl__hint">将以本次语音内容 + AI 分析作为大纲，自动生成结构化幻灯片。</text>
+          <view class="ctrl__row">
+            <text class="ctrl__label">输入主题（可选）</text>
+            <view class="ctrl__input-wrap">
+              <input
+                v-model="customPrompt"
+                class="ctrl__input"
+                placeholder="输入PPT主题或描述..."
+                placeholder-class="ctrl__input-placeholder"
+              />
+            </view>
+          </view>
+          <text class="ctrl__hint">将以输入内容 + AI 分析作为大纲，自动生成结构化幻灯片。</text>
         </view>
 
         <!-- 音频 -->
@@ -117,6 +157,17 @@
                 :class="{ active: duration === d }"
                 @tap="duration = d"
               >{{ d }}s</view>
+            </view>
+          </view>
+          <view class="ctrl__row">
+            <text class="ctrl__label">输入主题（可选）</text>
+            <view class="ctrl__input-wrap">
+              <input
+                v-model="customPrompt"
+                class="ctrl__input"
+                placeholder="输入音乐主题或情绪描述..."
+                placeholder-class="ctrl__input-placeholder"
+              />
             </view>
           </view>
         </view>
@@ -222,12 +273,14 @@
           <text>{{ emptyHint }}</text>
         </GlassCard>
       </view>
-    </view>
+      </view>
+    </scroll-view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import AuroraBg from '@/components/AuroraBg.vue'
 import NavBar from '@/components/NavBar.vue'
 import GlassCard from '@/components/GlassCard.vue'
@@ -252,6 +305,18 @@ const tabs: { key: Tab; label: string; icon: string }[] = [
 
 const type = ref<Tab>('image')
 
+// 从 URL 参数读取类型
+onLoad((options: any) => {
+  if (options?.type && ['image', 'video', 'ppt', 'audio'].includes(options.type)) {
+    type.value = options.type as Tab
+  }
+})
+
+// 当切换类型时，清空 lastPrompt 或重新生成
+watch(type, async (newType) => {
+  store.lastPrompt = ''
+})
+
 const imageStyles = [
   { key: 'cinematic neon tech',  label: '电影霓虹' },
   { key: 'glassmorphism aurora', label: '极光毛玻璃' },
@@ -272,6 +337,7 @@ const aspect = ref('16:9')
 const duration = ref(8)
 const pages = ref(10)
 const mood = ref(audioMoods[0].key)
+const customPrompt = ref('')
 
 const isConfigured = computed(() => settings.isAiConfigured)
 
@@ -296,8 +362,8 @@ const emptyHint = computed(() => {
 })
 
 async function run() {
-  if (!store.transcriptText) {
-    uni.showToast({ icon: 'none', title: '请先完成语音转写' })
+  if (!store.transcriptText && !customPrompt.value) {
+    uni.showToast({ icon: 'none', title: '请先完成语音转写或输入文字主题' })
     return
   }
   if (!isConfigured.value) {
@@ -305,10 +371,15 @@ async function run() {
     return
   }
   try {
-    if (type.value === 'image') await store.runImages(count.value, style.value)
-    else if (type.value === 'video') await store.runVideo({ aspectRatio: aspect.value, duration: duration.value })
-    else if (type.value === 'ppt')   await store.runPPT({ pages: pages.value })
-    else if (type.value === 'audio') await store.runAudio({ duration: duration.value, style: mood.value })
+    if (type.value === 'image') {
+      await store.runImages(count.value, style.value, customPrompt.value)
+    } else if (type.value === 'video') {
+      await store.runVideo({ aspectRatio: aspect.value, duration: duration.value, prompt: customPrompt.value })
+    } else if (type.value === 'ppt') {
+      await store.runPPT({ pages: pages.value, prompt: customPrompt.value })
+    } else if (type.value === 'audio') {
+      await store.runAudio({ duration: duration.value, style: mood.value, prompt: customPrompt.value })
+    }
   } catch (e: any) {
     const msg = e instanceof GenerationError
       ? `[${e.code}] ${e.message}`
@@ -349,7 +420,12 @@ function goSettings() {
 
 <style lang="scss" scoped>
 .page { min-height: 100vh; position: relative; }
-.content { position: relative; z-index: 1; padding: 0 32rpx 80rpx; }
+.content { 
+  position: relative; z-index: 1; 
+  height: 100vh; 
+  box-sizing: border-box;
+}
+.content-inner { padding: 0 32rpx 80rpx; }
 
 .tabs {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 12rpx; margin-top: 16rpx;

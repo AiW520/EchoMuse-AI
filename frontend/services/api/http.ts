@@ -9,16 +9,15 @@
 declare const process: any
 
 export function resolveApiBase(): string {
-  const userBase = uni.getStorageSync('em_api_base')
-  if (userBase) return stripTrailingSlash(userBase)
-
-  // H5 走同源代理
+  // H5 开发模式强制走同源代理（不受用户设置影响）
   // #ifdef H5
   return '/api'
   // #endif
 
-  // App / 其他端 fallback
+  // App / 其他端：优先使用用户设置，否则 fallback
   // #ifndef H5
+  const userBase = uni.getStorageSync('em_api_base')
+  if (userBase) return stripTrailingSlash(userBase)
   return 'http://localhost:8000/api'
   // #endif
 }

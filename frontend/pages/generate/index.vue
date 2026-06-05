@@ -1,7 +1,12 @@
 <template>
   <view class="page">
     <AuroraBg />
-    <view class="content em-safe-top em-safe-bottom">
+    <scroll-view
+      scroll-y
+      class="content em-safe-top em-safe-bottom"
+      :enhanced="true"
+      :show-scrollbar="false"
+    >
       <NavBar title="AI 内容生成" :back="true" />
 
       <GlassCard class="kinds em-fade-up">
@@ -48,7 +53,9 @@
       <view class="actions">
         <GradientButton variant="ghost" @tap="goImage">下一步 · 生成图像</GradientButton>
       </view>
-    </view>
+
+      <view class="spacer" />
+    </scroll-view>
   </view>
 </template>
 
@@ -96,7 +103,6 @@ async function copy(md: string) {
 }
 
 function exportTxt(c: GeneratedContent) {
-  // H5: 触发下载；App: 写入临时目录后让用户分享。
   const filename = `${c.title || 'echomuse'}.md`
   // #ifdef H5
   const blob = new Blob([c.markdown], { type: 'text/markdown' })
@@ -129,7 +135,7 @@ function goImage() {
 
 <style lang="scss" scoped>
 .page { min-height: 100vh; position: relative; }
-.content { position: relative; z-index: 1; padding: 0 32rpx 80rpx; }
+.content { position: relative; z-index: 1; padding: 0 32rpx; height: 100vh; box-sizing: border-box; }
 
 .kinds { padding: 28rpx; margin-top: 16rpx; }
 .kinds__title { display: block; font-size: 22rpx; color: $em-fg-3; margin-bottom: 18rpx; letter-spacing: 1rpx; }
@@ -170,4 +176,6 @@ function goImage() {
 .results__md    { font-size: 26rpx; color: $em-fg-2; line-height: 1.7; white-space: pre-wrap; }
 
 .actions { margin-top: 48rpx; :deep(.grad-btn) { width: 100%; } }
+
+.spacer { height: 100rpx; }
 </style>

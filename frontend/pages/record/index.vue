@@ -20,8 +20,20 @@
         </template>
       </NavBar>
 
+      <!-- ===== INPUT MODE TABS ===== -->
+      <view class="tabs">
+        <view class="tabs__item" :class="{ active: inputTab === 'voice' }" @tap="inputTab = 'voice'">
+          <text class="tabs__icon">🎙</text>
+          <text class="tabs__label">语音输入</text>
+        </view>
+        <view class="tabs__item" :class="{ active: inputTab === 'text' }" @tap="inputTab = 'text'">
+          <text class="tabs__icon">✍️</text>
+          <text class="tabs__label">文字输入</text>
+        </view>
+      </view>
+
       <!-- ===== VOICE RECORDING ===== -->
-      <view class="voice-tab">
+      <view v-if="inputTab === 'voice'" class="voice-tab">
         <!-- Device Status Strip (BLE mode only) -->
         <view v-if="mode === 'ble'" class="device-strip" @tap="deviceSheetOpen = true">
           <view class="device-strip__dot" :class="dotClass" />
@@ -127,6 +139,32 @@
       </view>
       </view>
 
+      <!-- ===== TEXT INPUT ===== -->
+      <view v-if="inputTab === 'text'" class="text-tab">
+        <GlassCard class="text-tab__card">
+          <textarea
+            class="text-tab__input"
+            v-model="textInput"
+            placeholder="输入你的想法或内容…"
+            placeholder-class="text-tab__ph"
+            maxlength="5000"
+            auto-height
+          />
+          <view class="text-tab__footer">
+            <text class="text-tab__count">{{ textInput.length }} / 5000</text>
+            <view class="text-tab__actions">
+              <GradientButton
+                :disabled="!textInput.trim()"
+                block
+                @tap="submitTextInput"
+              >
+                开始创作
+              </GradientButton>
+            </view>
+          </view>
+        </GlassCard>
+      </view>
+
       <!-- ===== 自动管线进度 ===== -->
       <view v-if="status === 'processing'" class="pipeline-overlay">
         <view class="pipeline-card em-fade-up">
@@ -205,6 +243,7 @@ import AILoader from '@/components/AILoader.vue'
 import { bleManager } from '@/services/ble'
 import { getBleVoiceService, destroyBleVoiceService, type BleVoiceCallbacks } from '@/services/ble/ble-voice'
 import { Recorder, precheckMic } from '@/utils/recorder'
+import { StreamRecorder } from '@/utils/stream-recorder'
 import { useProjectStore } from '@/stores/project'
 import { formatTime } from '@/utils/format'
 import { initNetworkMonitor, warnIfSlow } from '@/utils/network'
@@ -227,6 +266,7 @@ const status = ref<Status>('idle')
 const seconds = ref(0)
 const level = ref(0.3)
 const liveText = ref('')
+const textInput = ref('')
 const scene = ref<BleScene>('personal')
 const deviceSheetOpen = ref(false)
 
@@ -250,6 +290,7 @@ const scenes = [
 
 let tick: ReturnType<typeof setInterval> | null = null
 let micRecorder: Recorder | null = null
+let streamRecorder: StreamRecorder | null = null
 let _navigatedAway = false  // 页面跳转标记，防止异步回调在离开后触发
 
 const isRecording = computed(() => status.value === 'recording')
@@ -270,11 +311,14 @@ const intentMeta: Record<string, { icon: string; label: string; actionLabel: str
   blog:     { icon: '📝', label: '博客创作',  actionLabel: '为你撰写博客…',   stepDesc: '创作博客文章' },
   analysis: { icon: '📊', label: '可行性分析', actionLabel: '深度分析中…',       stepDesc: '评估方案可行性' },
   image:    { icon: '🎨', label: '图像生成',  actionLabel: '为你生成创意图片…', stepDesc: '生成创意图像' },
+  video:    { icon: '🎬', label: '视频创作',  actionLabel: '为你生成视频…',     stepDesc: '生成创意视频' },
+  music:    { icon: '🎵', label: '音乐创作',  actionLabel: '为你生成音乐…',     stepDesc: '生成背景音乐' },
+  ppt:      { icon: '📊', label: 'PPT 生成',  actionLabel: '为你生成演示文稿…', stepDesc: '生成演示文稿' },
 }
 
 // 动态管线标题（随步骤变化）
 const pipelineTitle = computed(() => {
-  const step = project.pipelineStep.value
+  const step = project.pipelineStep
   if (step === 'transcribing') return '正在转写语音…'
   if (step === 'intent') return '分析你的意图…'
   if (step === 'analyzing') return '深度分析中…'
@@ -286,7 +330,7 @@ const pipelineTitle = computed(() => {
 // 实时意图反馈（在 pipeline 完成前展示）
 interface LiveIntent { key: string; icon: string; label: string }
 const liveIntents = computed<LiveIntent[]>(() => {
-  const intents = project.pipelineIntents.value
+  const intents = project.pipelineIntents
   if (!intents || !Array.isArray(intents)) return []
   return intents.map((k) => ({
     key: k,
@@ -297,7 +341,7 @@ const liveIntents = computed<LiveIntent[]>(() => {
 
 // 完成后的意图→产出总结
 const pipelineSummaryText = computed(() => {
-  const intents = project.pipelineIntents.value
+  const intents = project.pipelineIntents
   if (!intents || !Array.isArray(intents) || intents.length === 0) return 'AI 已处理完成'
   const labels = intents.map(k => intentMeta[k]?.label || k)
   return `识别意图：${labels.join('、')}，已自动为你完成。`
@@ -307,7 +351,7 @@ const pipelineSummaryText = computed(() => {
 interface PipelineResultItem { key: string; icon: string; label: string; desc: string; count: number }
 const pipelineResultItems = computed<PipelineResultItem[]>(() => {
   const items: PipelineResultItem[] = []
-  const intents = project.pipelineIntents.value
+  const intents = project.pipelineIntents
   if (!intents || !Array.isArray(intents)) return items
   for (const k of intents) {
     const meta = intentMeta[k]
@@ -315,14 +359,23 @@ const pipelineResultItems = computed<PipelineResultItem[]>(() => {
     let desc = ''
     let count = 0
     if (k === 'blog') {
-      count = project.contents.value.length
+      count = project.contents.length
       desc = count > 0 ? `已生成 ${count} 篇内容` : '内容正在准备中'
     } else if (k === 'analysis') {
-      count = project.analysis.value ? 1 : 0
+      count = project.analysis ? 1 : 0
       desc = count > 0 ? '可行性分析报告已完成' : '分析正在进行中'
     } else if (k === 'image') {
-      count = project.images.value.length
+      count = project.images.length
       desc = count > 0 ? `已生成 ${count} 张图像` : '图像生成中…'
+    } else if (k === 'video') {
+      count = project.videos.length
+      desc = count > 0 ? `已生成 ${count} 个视频` : '视频方案已生成'
+    } else if (k === 'music') {
+      count = project.audios.length
+      desc = count > 0 ? `已生成 ${count} 个音频` : '音乐方案已生成'
+    } else if (k === 'ppt') {
+      count = project.ppts.length
+      desc = count > 0 ? `已生成 ${count} 个文稿` : 'PPT大纲已生成'
     }
     items.push({ key: k, icon: meta.icon, label: meta.label, desc, count })
   }
@@ -330,8 +383,8 @@ const pipelineResultItems = computed<PipelineResultItem[]>(() => {
 })
 
 const pipelineSteps = computed<PipelineStepUI[]>(() => {
-  const step = project.pipelineStep.value
-  const intents = project.pipelineIntents.value
+  const step = project.pipelineStep
+  const intents = project.pipelineIntents
   // 根据意图动态调整步骤描述
   const genLabel = intents && Array.isArray(intents) && intents.length > 0
     ? intents.map(k => intentMeta[k]?.label || k).join('+')
@@ -354,11 +407,23 @@ const pipelineSteps = computed<PipelineStepUI[]>(() => {
 
 // ── 音效系统 ──
 function playSound(name: string) {
+  // #ifdef H5
+  return
+  // #endif
+
   try {
     const innerAudio = uni.createInnerAudioContext()
     innerAudio.src = `/static/${name}`
-    innerAudio.play()
-  } catch (_) {
+    const destroy = () => {
+      try { innerAudio.destroy() } catch {}
+    }
+    innerAudio.onEnded(destroy)
+    innerAudio.onError(destroy)
+    const playResult = innerAudio.play() as unknown
+    if (playResult && typeof (playResult as Promise<void>).catch === 'function') {
+      ;(playResult as Promise<void>).catch(destroy)
+    }
+  } catch {
     // 播放失败静默，不影响主流程
   }
 }
@@ -374,7 +439,25 @@ function playStopSound() {
 }
 
 function goWorkspace() {
-  uni.navigateTo({ url: '/pages/workspace/index' })
+  smartNavigate()
+}
+
+function smartNavigate() {
+  const intents = project.pipelineIntents
+  if (intents && Array.isArray(intents) && intents.length > 0) {
+    const tabMap: Record<string, string> = {
+      video: 'video', music: 'audio', ppt: 'ppt',
+      image: 'image', blog: 'content', analysis: 'analysis',
+    }
+    for (const intent of intents) {
+      const tab = tabMap[intent]
+      if (tab) {
+        uni.navigateTo({ url: `/pages/workspace/index?tab=${tab}` })
+        return
+      }
+    }
+  }
+  uni.navigateTo({ url: '/pages/workspace/index?tab=analysis' })
 }
 
 function startTimer() {
@@ -578,18 +661,24 @@ async function startMic() {
   status.value = 'recording'
   startTimer()
   playStartSound()
-  micRecorder = new Recorder({
-    segmentMs: 5000,
-    onLevel: (lv) => (level.value = lv),
-    onSegment: async (filePath) => {
-      try {
-        const r = await project.runTranscribe(filePath)
-        liveText.value = (liveText.value + ' ' + (r.text || '')).trim()
-      } catch {}
+
+  // 使用实时流式 ASR（替代旧的文件上传方案）
+  streamRecorder = new StreamRecorder({
+    onPartial: (text) => {
+      liveText.value = text
     },
-    onError: (msg) => uni.showToast({ icon: 'none', title: msg })
+    onStatus: (msg) => {
+      level.value = msg === '正在听...' ? 0.5 : 0.3
+    },
+    onError: (msg) => uni.showToast({ icon: 'none', title: msg }),
   })
-  micRecorder.start()
+  try {
+    await streamRecorder.start()
+  } catch (e: any) {
+    uni.showToast({ icon: 'none', title: e?.message || '麦克风启动失败' })
+    status.value = 'idle'
+    stopTimer()
+  }
 }
 
 async function done() {
@@ -637,39 +726,54 @@ async function done() {
         return
       }
     } else {
-      // 麦克风模式：等待录音停止并拿到文件路径
-      filePath = await new Promise<string>((resolve, reject) => {
-        if (!micRecorder) return resolve('')
-        micRecorder.onStop = (fp) => resolve(fp)
-        micRecorder.onError = (e) => reject(e)
-        micRecorder.stop()
-        // 如果 8 秒内没有回调，视为录音失败
-        setTimeout(() => resolve(''), 8000)
-      })
-      micRecorder = null
+      // 麦克风模式：停止流式录音，获取最终文本
+      if (streamRecorder) {
+        const finalText = await streamRecorder.stop()
+        streamRecorder = null
+        if (finalText.trim()) {
+          project.setTextInput(finalText.trim())
+        }
+      } else {
+        // 回退到旧的 Recorder（如果 StreamRecorder 初始化失败）
+        filePath = await new Promise<string>((resolve) => {
+          if (!micRecorder) return resolve('')
+          micRecorder.onStop = (fp) => resolve(fp)
+          micRecorder.stop()
+          setTimeout(() => resolve(''), 8000)
+        })
+        micRecorder = null
+      }
     }
 
     clearPipelineTimeout()
 
-    if (!filePath) {
+    // 使用实时转写文本直接进入管线
+    if (project.transcriptText && project.transcriptText.trim()) {
+      pipelineTimer = setTimeout(() => {
+        if (status.value === 'processing') {
+          status.value = 'idle'
+          actionLock = false
+          pipelineTimer = null
+          uni.showToast({ title: 'AI 处理超时，请检查后端运行状态', icon: 'none', duration: 3000 })
+        }
+      }, 120000)
+      await project.runAutoPipelineForText(project.transcriptText)
+    } else if (filePath) {
+      pipelineTimer = setTimeout(() => {
+        if (status.value === 'processing') {
+          status.value = 'idle'
+          actionLock = false
+          pipelineTimer = null
+          uni.showToast({ title: 'AI 处理超时，请检查后端运行状态', icon: 'none', duration: 3000 })
+        }
+      }, 120000)
+      await project.runAutoPipeline(filePath)
+    } else {
       status.value = 'idle'
       actionLock = false
-      uni.showToast({ title: '录音文件为空，请确保说话后重试', icon: 'none', duration: 2500 })
+      uni.showToast({ title: '未识别到语音内容，请重试', icon: 'none', duration: 2500 })
       return
     }
-
-    // 重新设置管线定时（后端处理阶段）
-    pipelineTimer = setTimeout(() => {
-      if (status.value === 'processing') {
-        status.value = 'idle'
-        actionLock = false
-        pipelineTimer = null
-        uni.showToast({ title: 'AI 处理超时，请检查后端运行状态', icon: 'none', duration: 3000 })
-      }
-    }, 120000)
-
-    // 启动全自动管线：转写 → 意图识别 → 分析 → 内容/图像生成
-    await project.runAutoPipeline(filePath)
 
     clearPipelineTimeout()
 
@@ -683,7 +787,7 @@ async function done() {
 
     setTimeout(() => {
       if (!_navigatedAway) {
-        uni.navigateTo({ url: '/pages/workspace/index' })
+        smartNavigate()
       }
     }, 1500)   // 给用户 1.5s 看到 "全部完成"
 
@@ -712,16 +816,67 @@ function cancel() {
   stopTimer()
   clearPipelineTimeout()
   if (mode.value === 'ble') ble.stopRecording('wav').catch(() => {})
-  else { micRecorder?.stop(); micRecorder = null }
+  else { streamRecorder?.destroy(); streamRecorder = null; micRecorder?.stop(); micRecorder = null }
   status.value = 'idle'
   seconds.value = 0
   liveText.value = ''
+}
+
+async function submitTextInput() {
+  if (actionLock || !textInput.value.trim()) return
+  actionLock = true
+  status.value = 'processing'
+
+  // 管线整体超时：120 秒后强制退出
+  pipelineTimer = setTimeout(() => {
+    if (status.value === 'processing') {
+      status.value = 'idle'
+      actionLock = false
+      pipelineTimer = null
+      uni.showToast({ title: 'AI 处理超时，请检查后端运行状态', icon: 'none', duration: 3000 })
+    }
+  }, 120000)
+
+  try {
+    // 启动文字输入的自动管线
+    await project.runAutoPipelineForText(textInput.value)
+
+    clearPipelineTimeout()
+
+    // 页面可能已被离开
+    if (_navigatedAway) { actionLock = false; return }
+
+    // 全部完成：播放音效 + 跳转
+    playCompletionSound()
+    status.value = 'idle'
+    actionLock = false
+
+    setTimeout(() => {
+      if (!_navigatedAway) {
+        uni.navigateTo({ url: '/pages/workspace/index' })
+      }
+    }, 1500)
+
+  } catch (e: any) {
+    clearPipelineTimeout()
+    if (_navigatedAway) { actionLock = false; return }
+    status.value = 'idle'
+    actionLock = false
+    uni.showToast({
+      title: e?.message || '处理失败，请检查网络和 API 配置',
+      icon: 'none',
+      duration: 3000,
+    })
+    console.error('[EchoMuse] 文字输入自动管线失败:', e)
+  }
 }
 
 onUnmounted(() => {
   _navigatedAway = true
   stopTimer()
   clearPipelineTimeout()
+  streamRecorder?.destroy()
+  streamRecorder = null
   micRecorder?.stop()
   cleanupBleVoice()
   actionLock = false
@@ -731,6 +886,28 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 .page { min-height: 100vh; position: relative; }
 .content { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; padding-bottom: 60rpx; }
+
+/* Tabs */
+.tabs {
+  display: flex; gap: 12rpx; margin: 20rpx 32rpx 0; padding: 6rpx;
+  background: rgba(255,255,255,0.03); border: 1rpx solid $em-line;
+  border-radius: $em-r-lg;
+}
+.tabs__item {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8rpx;
+  padding: 20rpx 12rpx; border-radius: $em-r-md;
+  transition: all 0.2s; cursor: pointer;
+}
+.tabs__item:active { background: rgba(255,255,255,0.04); }
+.tabs__item.active {
+  background: $em-grad-primary;
+  box-shadow: 0 6rpx 20rpx rgba(91,124,255,0.35);
+}
+.tabs__icon { font-size: 32rpx; }
+.tabs__label {
+  font-size: 24rpx; color: $em-fg-2; font-weight: 600;
+}
+.tabs__item.active .tabs__label { color: #fff; }
 
 /* Mode Toggle */
 .mode-toggle-group {

@@ -74,6 +74,18 @@
               <text class="scene-action__label">AI 灵感一下</text>
               <text class="scene-action__hint">随机惊喜内容</text>
             </view>
+          </view>
+          <view class="scene-actions em-fade-up">
+            <view class="scene-action em-touch" :class="{ disabled: store.discoverLoading }" @tap="doDiscover">
+              <view class="scene-action__icon">🔍</view>
+              <text class="scene-action__label">发现周边</text>
+              <text class="scene-action__hint">好吃·好玩·好逛</text>
+            </view>
+            <view class="scene-action em-touch" @tap="goMap">
+              <view class="scene-action__icon">🗺️</view>
+              <text class="scene-action__label">查看地图</text>
+              <text class="scene-action__hint">地点标注·导航</text>
+            </view>
             <view class="scene-action em-touch" @tap="doRefreshScene">
               <view class="scene-action__icon">🔄</view>
               <text class="scene-action__label">刷新场景</text>
@@ -185,6 +197,76 @@
           <view class="scene-spacer" />
         </view>
       </scroll-view>
+
+      <!-- 周边发现弹窗 -->
+      <view v-if="showDiscover && store.discoverResult" class="discover-overlay" @tap="showDiscover = false">
+        <view class="discover-modal" @tap.stop>
+          <view class="discover-modal__glow" />
+          <view class="discover-modal__header">
+            <text class="discover-modal__title">🔍 周边发现</text>
+            <text class="discover-modal__close" @tap="showDiscover = false">✕</text>
+          </view>
+          <text class="discover-modal__msg">{{ store.discoverResult.message }}</text>
+          <scroll-view scroll-y class="discover-modal__list">
+            <view
+              v-for="(item, i) in store.discoverResult.discoveries"
+              :key="i"
+              class="discover-item"
+              :style="{ animationDelay: `${i * 0.08}s` }"
+            >
+              <view class="discover-item__icon">{{ catIcons[item.category] || '📍' }}</view>
+              <view class="discover-item__body">
+                <text class="discover-item__title">{{ item.title }}</text>
+                <text class="discover-item__reason">{{ item.reason }}</text>
+                <view class="discover-item__meta">
+                  <text class="discover-item__dist">{{ item.distance }}</text>
+                  <text
+                    v-if="item.latitude && item.longitude"
+                    class="discover-item__nav em-touch"
+                    @tap="navigateTo(item)"
+                  >🧭 导航</text>
+                </view>
+              </view>
+            </view>
+          </scroll-view>
+          <!-- 语音播报 -->
+          <view class="discover-modal__voice">
+            <view v-if="discoverPlaying" class="discover-modal__voice-bar">
+              <view class="discover-voice-wave" />
+              <text class="discover-voice-hint">正在播报…</text>
+            </view>
+            <view class="discover-modal__voice-btns">
+              <view class="discover-voice-btn em-touch" @tap="toggleDiscoverVoice">
+                <text>{{ discoverPlaying ? '⏹ 停止' : '🔊 语音播报' }}</text>
+              </view>
+              <view class="discover-voice-btn em-touch" @tap="showDiscover = false">
+                <text>知道了</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 语音输入按钮（底部悬浮） -->
+      <view
+        v-if="store.locationReady"
+        class="voice-btn-wrap"
+        @touchstart.prevent="onVoiceStart"
+        @touchend="onVoiceEnd"
+        @touchmove.prevent
+        @touchcancel="onVoiceEnd"
+      >
+        <!-- 识别文字气泡 -->
+        <view v-if="voiceText || voiceListening" class="voice-bubble" :class="{ 'voice-bubble--active': voiceListening }">
+          <text v-if="voiceText" class="voice-bubble__text">{{ voiceText }}</text>
+          <view v-if="voiceListening" class="voice-bubble__cursor" />
+          <text v-if="!voiceText && !voiceListening" class="voice-bubble__hint">按住说话，松手识别</text>
+        </view>
+        <!-- 圆形按钮 -->
+        <view class="voice-btn" :class="{ 'voice-btn--active': voiceListening }">
+          <text class="voice-btn__icon">🎤</text>
+        </view>
+      </view>
     </view>
 
     <!-- 错误 Snackbar -->
@@ -200,7 +282,10 @@ import { onShow } from '@dcloudio/uni-app'
 import AuroraBg from '@/components/AuroraBg.vue'
 import NavBar from '@/components/NavBar.vue'
 import { useSceneStore } from '@/stores/scene'
-import type { ScenePoi } from '@/services/api/scene'
+import { WsAsrClient } from '@/utils/ws-asr'
+import { createPlan } from '@/services/api/plans'
+import { ttsService } from '@/services/tts'
+import type { ScenePoi, DiscoverItem } from '@/services/api/scene'
 
 const store = useSceneStore()
 
@@ -208,6 +293,18 @@ const debugMode = ref(false)
 const debugLng = ref('121.473701')
 const debugLat = ref('31.230416')
 
+// ── 语音按钮状态 ──
+const voiceListening = ref(false)
+const voiceText = ref('')
+const asrClient = new WsAsrClient()
+let recorderManager: UniApp.RecorderManager | null = null
+
+// ── 周边发现 ──
+const showDiscover = ref(false)
+const discoverPlaying = ref(false)
+const discoverAudio = ref<UniApp.InnerAudioContext | null>(null)
+
+// ── 图标映射 ──
 const catIcons: Record<string, string> = {
   scenic: '🏔', food: '🍜', shopping: '🛍', coffee: '☕',
   park: '🌿', cinema: '🎬', hotel: '🏨', museum: '🏛', other: '📍'
@@ -233,23 +330,37 @@ function setDebugLocation() {
 
 async function initScene() {
   store.error = ''
+  console.log('[Scene] 初始化场景，locationReady:', store.locationReady)
 
   if (!store.locationReady) {
+    console.log('[Scene] 开始获取定位...')
     const ok = await store.fetchLocation()
+    console.log('[Scene] 定位获取结果:', ok, '经纬度:', store.longitude, store.latitude)
     if (!ok) {
-      store.error = '无法获取定位，请检查定位权限或手动输入坐标'
+      store.error = '无法获取定位，请检查定位权限或点击下方按钮手动输入坐标'
       debugMode.value = true
       return
     }
   }
 
-  await store.loadQuick()
-  store.loadFull()
+  console.log('[Scene] 开始加载场景数据...')
+  try {
+    await store.loadQuick()
+    console.log('[Scene] loadQuick 完成')
+  } catch (e: any) {
+    console.error('[Scene] loadQuick 失败:', e.message)
+  }
+  try {
+    store.loadFull()
+    console.log('[Scene] loadFull 已调用')
+  } catch (e: any) {
+    console.error('[Scene] loadFull 失败:', e.message)
+  }
 }
 
 async function doRefreshScene() {
   store.reset()
-  store.aiLoading.value = false
+  store.aiLoading = false
   await initScene()
 }
 
@@ -284,6 +395,51 @@ function viewPoiCat(cat: string, items: ScenePoi[]) {
   })
 }
 
+// ── 周边发现 ──
+async function doDiscover() {
+  if (store.discoverLoading) return
+  await store.discover()
+  if (store.discoverResult) {
+    showDiscover.value = true
+    // 自动语音播报
+    setTimeout(() => playDiscoverVoice(), 500)
+  }
+}
+
+function playDiscoverVoice() {
+  const voiceText = store.discoverResult?.voice_text
+  if (!voiceText) return
+  discoverPlaying.value = true
+  ttsService.speakDiscovery(voiceText)
+  setTimeout(() => { discoverPlaying.value = false }, 15000)
+}
+
+function toggleDiscoverVoice() {
+  if (discoverPlaying.value) {
+    ttsService.stop()
+    discoverPlaying.value = false
+  } else {
+    playDiscoverVoice()
+  }
+}
+
+function navigateTo(item: DiscoverItem) {
+  if (!item.latitude || !item.longitude) return
+  uni.openLocation({
+    latitude: item.latitude,
+    longitude: item.longitude,
+    name: item.poi_name || item.title,
+    address: item.reason,
+    scale: 16,
+  })
+}
+
+function goMap() {
+  uni.navigateTo({
+    url: `/pages/scene/map?lng=${store.longitude}&lat=${store.latitude}`
+  })
+}
+
 onShow(() => {
   initScene()
 })
@@ -301,6 +457,97 @@ onMounted(() => {
   }
   // #endif
 })
+
+// ── 语音识别逻辑 ──
+
+/** 按住开始录音 */
+async function onVoiceStart() {
+  voiceListening.value = true
+  voiceText.value = ''
+
+  try {
+    // 1. 连接 ASR WebSocket
+    await asrClient.connect((msg) => {
+      if (msg.type === 'result' || msg.type === 'partial') {
+        voiceText.value = msg.text || ''
+      } else if (msg.type === 'error') {
+        console.warn('[Voice] ASR 错误:', msg.message)
+      }
+    })
+    asrClient.sendStart(16000, 'zh-CN')
+
+    // 2. 开始录音
+    recorderManager = uni.getRecorderManager()
+    recorderManager.onFrameRecorded((res) => {
+      // 发送 PCM 音频帧到 ASR
+      if (res.frameBuffer) {
+        asrClient.sendAudioBuffer(res.frameBuffer)
+      }
+    })
+    recorderManager.onError((err) => {
+      console.error('[Voice] 录音错误:', err.errMsg)
+      voiceListening.value = false
+    })
+
+    recorderManager.start({
+      duration: 60000,
+      sampleRate: 16000,
+      numberOfChannels: 1,
+      encodeBitRate: 48000,
+      format: 'pcm',
+      frameSize: 10,
+    })
+  } catch (e: any) {
+    console.error('[Voice] 启动失败:', e.message)
+    voiceListening.value = false
+  }
+}
+
+/** 松手结束录音 */
+async function onVoiceEnd() {
+  if (!voiceListening.value) return
+
+  // 停止录音
+  if (recorderManager) {
+    recorderManager.stop()
+    recorderManager = null
+  }
+
+  // 发送结束信号
+  asrClient.sendEnd()
+  voiceListening.value = false
+
+  // 等待最终识别结果（延迟关闭连接）
+  setTimeout(() => {
+    asrClient.close()
+    handleVoiceResult()
+  }, 500)
+}
+
+/** 处理语音识别结果，判断意图分流 */
+function handleVoiceResult() {
+  const text = voiceText.value.trim()
+  if (!text) return
+
+  // 判断是否为任务设定语句
+  const planKeywords = ['每天', '定时', '提醒', '点整', '点要', '叫我', '叫我起床', '冥想', '晚间']
+  const isPlanIntent = planKeywords.some(kw => text.includes(kw))
+
+  if (isPlanIntent) {
+    // 跳转创建定时任务
+    uni.navigateTo({
+      url: `/pages/plans/index?text=${encodeURIComponent(text)}`,
+    })
+  } else {
+    // 走场景感知流程
+    store.createAI(text)
+  }
+
+  // 清除文字
+  setTimeout(() => {
+    voiceText.value = ''
+  }, 1500)
+}
 </script>
 
 <style scoped>
@@ -428,4 +675,214 @@ onMounted(() => {
 /* ── Snackbar ── */
 .snackbar { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 14px; background: rgba(239,68,68,0.9); backdrop-filter: blur(10px); z-index: 1000; }
 .snackbar__text { font-size: 14px; color: #fff; }
+
+/* ── 语音按钮 ── */
+.voice-btn-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 16px 40px;
+  z-index: 10;
+}
+.voice-bubble {
+  max-width: 80vw;
+  padding: 12px 20px;
+  margin-bottom: 14px;
+  border-radius: 20px;
+  background: rgba(30, 30, 60, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s;
+}
+.voice-bubble--active {
+  border-color: rgba(236, 72, 153, 0.4);
+  box-shadow: 0 0 24px rgba(236, 72, 153, 0.15);
+}
+.voice-bubble__text {
+  font-size: 15px;
+  color: #e0e4ff;
+  line-height: 1.5;
+  text-align: center;
+}
+.voice-bubble__cursor {
+  width: 2px;
+  height: 18px;
+  background: #ec4899;
+  border-radius: 1px;
+  animation: cursor-blink 0.8s ease-in-out infinite;
+  margin-left: 4px;
+}
+@keyframes cursor-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+.voice-bubble__hint {
+  font-size: 13px;
+  color: #7777aa;
+}
+.voice-btn {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #5B6EF5, #8B5CF6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 32px rgba(91, 110, 245, 0.35);
+  transition: all 0.3s;
+  cursor: pointer;
+}
+.voice-btn:active {
+  transform: scale(1.1);
+}
+.voice-btn--active {
+  background: linear-gradient(135deg, #ec4899, #f43f5e);
+  box-shadow: 0 0 40px rgba(236, 72, 153, 0.5);
+  animation: voice-breathe 1.5s ease-in-out infinite;
+}
+@keyframes voice-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 30px rgba(236, 72, 153, 0.4); }
+  50% { transform: scale(1.08); box-shadow: 0 0 50px rgba(236, 72, 153, 0.6); }
+}
+.voice-btn__icon {
+  font-size: 32px;
+}
+
+/* ── 周边发现弹窗 ── */
+.discover-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.discover-modal {
+  position: relative; width: 100%; max-height: 75vh;
+  background: linear-gradient(180deg, rgba(22, 22, 48, 0.98), rgba(14, 14, 30, 0.98));
+  border-radius: 28px 28px 0 0;
+  border: 1px solid rgba(167, 139, 250, 0.15);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  animation: discover-slide-up 0.35s ease-out;
+}
+@keyframes discover-slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.discover-modal__glow {
+  position: absolute; top: -80px; left: 50%; transform: translateX(-50%);
+  width: 200px; height: 200px;
+  background: radial-gradient(circle, rgba(167, 139, 250, 0.12), transparent 70%);
+  pointer-events: none;
+}
+.discover-modal__header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 24px 24px 0;
+  position: relative; z-index: 1;
+}
+.discover-modal__title {
+  font-size: 20px; font-weight: 700; color: #e0e4ff;
+}
+.discover-modal__close {
+  width: 32px; height: 32px; border-radius: 50%;
+  background: rgba(255,255,255,0.06);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; color: #8888aa;
+  transition: background 0.2s;
+}
+.discover-modal__close:active { background: rgba(255,255,255,0.15); }
+.discover-modal__msg {
+  padding: 8px 24px 16px;
+  font-size: 14px; color: #aabbee;
+  position: relative; z-index: 1;
+}
+.discover-modal__list {
+  flex: 1; padding: 0 24px;
+  max-height: 40vh; overflow-y: auto;
+  position: relative; z-index: 1;
+}
+.discover-item {
+  display: flex; gap: 14px;
+  padding: 16px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+  animation: em-fade-in 0.4s ease-out both;
+}
+@keyframes em-fade-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.discover-item__icon {
+  font-size: 28px; flex-shrink: 0;
+  width: 44px; height: 44px;
+  border-radius: 14px;
+  background: rgba(167, 139, 250, 0.1);
+  display: flex; align-items: center; justify-content: center;
+}
+.discover-item__body { flex: 1; min-width: 0; }
+.discover-item__title {
+  font-size: 16px; font-weight: 600; color: #e0e4ff;
+  display: block; margin-bottom: 4px;
+}
+.discover-item__reason {
+  font-size: 13px; color: #9999cc; line-height: 1.5;
+  display: block; margin-bottom: 8px;
+}
+.discover-item__meta {
+  display: flex; align-items: center; gap: 12px;
+}
+.discover-item__dist {
+  font-size: 12px; color: #6666aa;
+  padding: 3px 10px; border-radius: 10px;
+  background: rgba(255,255,255,0.04);
+}
+.discover-item__nav {
+  font-size: 12px; color: #aabbff;
+  padding: 3px 10px; border-radius: 10px;
+  background: rgba(91, 110, 245, 0.15);
+}
+.discover-item__nav:active { background: rgba(91, 110, 245, 0.3); }
+
+.discover-modal__voice {
+  padding: 16px 24px 32px;
+  position: relative; z-index: 1;
+}
+.discover-modal__voice-bar {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.2);
+}
+.discover-voice-wave {
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: rgba(167, 139, 250, 0.3);
+  animation: wave-pulse 1s ease-in-out infinite;
+}
+@keyframes wave-pulse {
+  0%, 100% { transform: scale(0.8); opacity: 0.6; }
+  50% { transform: scale(1.2); opacity: 1; }
+}
+.discover-voice-hint {
+  font-size: 13px; color: #aabbee;
+}
+.discover-modal__voice-btns {
+  display: flex; gap: 10px;
+}
+.discover-voice-btn {
+  flex: 1; text-align: center;
+  padding: 12px 0; border-radius: 16px;
+  font-size: 15px; font-weight: 600; color: #fff;
+  background: linear-gradient(135deg, #5B6EF5, #8B5CF6);
+  transition: transform 0.2s, opacity 0.2s;
+}
+.discover-voice-btn:active { transform: scale(0.96); opacity: 0.85; }
 </style>

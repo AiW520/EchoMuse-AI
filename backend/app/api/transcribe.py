@@ -1,4 +1,5 @@
 """转写 API。"""
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -16,17 +17,28 @@ router = APIRouter(
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / 'uploads'
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+CHUNK_SIZE = 1024 * 1024
+
 
 @router.post('/transcribe', response_model=Envelope)
 async def transcribe(audio: UploadFile = File(...)):
     filename = audio.filename or 'recording.wav'
-    target = UPLOAD_DIR / filename
+    suffix = Path(filename).suffix.lower() or '.wav'
+    target = UPLOAD_DIR / f"upload_{uuid.uuid4().hex}{suffix}"
 
-    content = await audio.read()
-    file_size = len(content)
-    target.write_bytes(content)
+    file_size = 0
+    try:
+        with target.open('wb') as out:
+            while True:
+                chunk = await audio.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                out.write(chunk)
+    finally:
+        await audio.close()
 
-    logger.info("收到音频上传 | file=%s size=%d", filename, file_size)
+    logger.info("收到音频上传 | file=%s stored=%s size=%d", filename, target.name, file_size)
 
     try:
         result = await do_transcribe(str(target), file_size=file_size)

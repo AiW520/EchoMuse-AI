@@ -39,6 +39,10 @@ router = APIRouter(
 )
 
 
+def _audio_media_type(audio: bytes) -> str:
+    return "audio/wav" if audio.startswith(b"RIFF") else "audio/mpeg"
+
+
 # ─────────────────────── 会话存储（内存 + TTL） ───────────────────────
 
 from collections import defaultdict
@@ -204,7 +208,7 @@ async def nova_tts(req: dict):
     if not audio:
         return Envelope(ok=False, error="TTS 合成失败")
 
-    return Response(content=audio, media_type="audio/mpeg")
+    return Response(content=audio, media_type=_audio_media_type(audio))
 
 
 @router.post("/emotion", response_model=Envelope)

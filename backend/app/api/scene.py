@@ -149,6 +149,17 @@ async def ai_scene_create(req: SceneCreateRequest):
     return Envelope(data=data, elapsed_ms=elapsed)
 
 
+@router.post("/discover", response_model=Envelope)
+async def discover_nearby(req: GeoRequest, radius: int = 3000):
+    """周边发现：LLM 分析 POI，推荐附近好玩/好吃/好逛的地点。"""
+    t0 = time.monotonic()
+    data = await scene_service.discover_nearby(req.longitude, req.latitude, radius)
+    elapsed = int((time.monotonic() - t0) * 1000)
+    if data.get("error"):
+        return Envelope(ok=False, error=data["error"])
+    return Envelope(data=data, elapsed_ms=elapsed)
+
+
 @router.post("/inspire", response_model=Envelope)
 async def ai_inspire(req: SceneCreateRequest):
     """
