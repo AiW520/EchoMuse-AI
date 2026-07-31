@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def parse_cors_origins(value: str) -> list[str]:
+    """Return configured CORS origins without widening an empty configuration."""
+    return [origin.strip() for origin in value.split(",") if origin.strip()]
 
 
 class Settings(BaseSettings):
@@ -8,6 +14,7 @@ class Settings(BaseSettings):
 
     # ── 安全 ──
     # API 认证密钥。为空时跳过认证（仅开发），生产环境必须设置
+    ENVIRONMENT: str = 'development'
     API_SECRET_KEY: str = ''
 
     # ── LLM ──
@@ -43,14 +50,15 @@ class Settings(BaseSettings):
     # ── 豆包流式语音识别 API (ASR) ──
     DOUBAO_ASR_APP_ID: str = ''
     DOUBAO_ASR_API_KEY: str = ''
+    DOUBAO_ASR_APP_KEY: str = ''
     DOUBAO_ASR_RESOURCE_ID: str = 'volc.seedasr.sauc.duration'
     DOUBAO_ASR_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
 
     # ── 豆包端到端实时语音大模型 ──
     DOUBAO_REALTIME_RESOURCE_ID: str = 'volc.speech.dialog'
-    DOUBAO_REALTIME_APP_KEY: str = 'qoj4DWBdfyPzAsnWn6HM3QV5h8fd52Q7'
-    DOUBAO_REALTIME_APP_ID: str = '2586586779'
-    DOUBAO_REALTIME_ACCESS_KEY: str = '-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL'
+    DOUBAO_REALTIME_APP_KEY: str = ''
+    DOUBAO_REALTIME_APP_ID: str = ''
+    DOUBAO_REALTIME_ACCESS_KEY: str = ''
     DOUBAO_REALTIME_WS_URL: str = 'wss://openspeech.bytedance.com/api/v3/realtime/dialogue'
 
     # ── 数据库 ──
@@ -71,8 +79,25 @@ class Settings(BaseSettings):
     MAX_BODY_SIZE: int = 50 * 1024 * 1024  # 50MB（需大于最大文件上传 20MB）
 
     # ── 高德地图 API ──
+    MAX_WS_MESSAGE_SIZE: int = 1024 * 1024
+    MAX_WS_AUDIO_SIZE: int = 20 * 1024 * 1024
+
     AMAP_API_KEY: str = ''
     AMAP_SECURITY_CODE: str = ''
+
+    @model_validator(mode='after')
+    def validate_production_security(self) -> 'Settings':
+        """Refuse unsafe production configuration before the application starts."""
+        if self.ENVIRONMENT.strip().lower() != 'production':
+            return self
+
+        if not self.API_SECRET_KEY.strip():
+            raise ValueError('API_SECRET_KEY must be configured in production')
+
+        origins = parse_cors_origins(self.CORS_ORIGINS)
+        if not origins or '*' in origins:
+            raise ValueError('CORS_ORIGINS must contain explicit origins in production')
+        return self
 
 
 settings = Settings()

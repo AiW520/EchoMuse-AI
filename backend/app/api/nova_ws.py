@@ -61,6 +61,8 @@ async def nova_realtime(ws: WebSocket):
     session: DoubaoRealtimeSession | None = None
     running = True  # 前端侧的控制标记
 
+    received_audio_size = 0
+
     async def safe_send_json(data: dict):
         try:
             await ws.send_json(data)
@@ -69,7 +71,7 @@ async def nova_realtime(ws: WebSocket):
 
     while running:
         try:
-            raw = await ws.receive()
+            message = await ws.receive()
         except WebSocketDisconnect:
             running = False
             break
@@ -78,10 +80,23 @@ async def nova_realtime(ws: WebSocket):
             running = False
             break
 
-        if isinstance(raw, str):
+        if message.get("type") == "websocket.disconnect":
+            running = False
+            break
+
+        raw_text = message.get("text")
+        raw_bytes = message.get("bytes")
+
+        raw = raw_text
+        if raw_text is not None:
+            if len(raw_text.encode("utf-8")) > settings.MAX_WS_MESSAGE_SIZE:
+                await safe_send_json({"type": "error", "message": "文本消息超过大小限制"})
+                await ws.close(code=1009)
+                running = False
+                break
             # 文本消息 → 解析为 JSON
             try:
-                msg = json.loads(raw)
+                msg = json.loads(raw_text)
                 cmd = msg.get("type", "")
 
                 # ── start: 创建豆包会话 ──
@@ -89,6 +104,7 @@ async def nova_realtime(ws: WebSocket):
                     if session:
                         await session.disconnect()
 
+                    received_audio_size = 0
                     session = DoubaoRealtimeSession(
                         bot_name="NOVA",
                         system_role=NOVA_SYSTEM_ROLE,
@@ -136,9 +152,23 @@ async def nova_realtime(ws: WebSocket):
             except json.JSONDecodeError:
                 logger.error("JSON 解析失败: %s", raw[:100])
 
-        elif isinstance(raw, bytes):
+        elif raw_bytes is not None:
+            raw = raw_bytes
             # 二进制 PCM 音频 → 直接转发给豆包（前端直接发送二进制）
             if session and len(raw) > 0:
+                received_audio_size += len(raw)
+                if (
+                    len(raw) > settings.MAX_WS_MESSAGE_SIZE
+                    or received_audio_size > settings.MAX_WS_AUDIO_SIZE
+                ):
+                    logger.warning(
+                        "NOVA audio stream exceeds limit | frame=%d total=%d max=%d",
+                        len(raw), received_audio_size, settings.MAX_WS_AUDIO_SIZE,
+                    )
+                    await safe_send_json({"type": "error", "message": "音频流超过大小限制"})
+                    await ws.close(code=1009)
+                    running = False
+                    break
                 logger.debug(f"收到音频数据: {len(raw)} 字节")
                 await session.send_audio(raw)
 

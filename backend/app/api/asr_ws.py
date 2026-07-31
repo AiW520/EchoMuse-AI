@@ -26,6 +26,7 @@ import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.core.config import settings
 from app.services.doubao_asr import DoubaoASRClient
 
 logger = logging.getLogger(__name__)
@@ -33,9 +34,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.websocket("/ws/asr")
+@router.websocket("/asr")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
+    received_audio_size = 0
 
     asr_client = DoubaoASRClient()
     asr_client.set_callbacks(
@@ -73,6 +75,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 if msg_type == "start":
                     logger.info("收到开始消息")
                     try:
+                        received_audio_size = 0
                         await asr_client.connect()
                         await asr_client.start_session()
                         await websocket.send_text(json.dumps({"type": "ready"}))
@@ -85,7 +88,14 @@ async def websocket_endpoint(websocket: WebSocket):
                     audio_base64 = msg.get("data", "")
                     if audio_base64:
                         try:
-                            pcm_data = base64.b64decode(audio_base64)
+                            pcm_data = base64.b64decode(audio_base64, validate=True)
+                            if len(pcm_data) > settings.MAX_WS_MESSAGE_SIZE:
+                                await websocket.close(code=1009)
+                                break
+                            received_audio_size += len(pcm_data)
+                            if received_audio_size > settings.MAX_WS_AUDIO_SIZE:
+                                await websocket.close(code=1009)
+                                break
                             await asr_client.send_audio(pcm_data)
                         except Exception as e:
                             logger.error("处理音频数据失败: %s", e)
@@ -103,7 +113,15 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_text(json.dumps({"type": "disconnected"}))
 
             elif "bytes" in data:
-                await asr_client.send_audio(data["bytes"])
+                pcm_data = data["bytes"]
+                if len(pcm_data) > settings.MAX_WS_MESSAGE_SIZE:
+                    await websocket.close(code=1009)
+                    break
+                received_audio_size += len(pcm_data)
+                if received_audio_size > settings.MAX_WS_AUDIO_SIZE:
+                    await websocket.close(code=1009)
+                    break
+                await asr_client.send_audio(pcm_data)
 
     except WebSocketDisconnect:
         logger.info("ASR WebSocket 断开")

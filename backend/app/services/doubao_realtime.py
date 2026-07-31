@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 # 豆包实时对话 API 配置
 DOUBAO_WS_URL = settings.DOUBAO_REALTIME_WS_URL if hasattr(settings, 'DOUBAO_REALTIME_WS_URL') else "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
-DOUBAO_APP_KEY = settings.DOUBAO_REALTIME_APP_KEY if hasattr(settings, 'DOUBAO_REALTIME_APP_KEY') else "PlgvMymc7f3tQnJ6"  # 官方固定值
+DOUBAO_APP_KEY = settings.DOUBAO_REALTIME_APP_KEY
 DOUBAO_RESOURCE_ID = settings.DOUBAO_REALTIME_RESOURCE_ID if hasattr(settings, 'DOUBAO_REALTIME_RESOURCE_ID') else "volc.speech.dialog"
 
 # 音频参数

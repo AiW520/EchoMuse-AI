@@ -146,7 +146,7 @@ def _needs_wav_conversion(file_path: str) -> bool:
 ALLOWED_EXTENSIONS = {".wav", ".mp3", ".ogg", ".opus", ".m4a", ".flac", ".aac", ".wma", ".webm"}
 
 # 最大文件大小（20MB）
-MAX_FILE_SIZE = 20 * 1024 * 1024
+MAX_FILE_SIZE = settings.MAX_UPLOAD_SIZE
 
 # MIME 类型映射
 EXT_TO_MIME = {

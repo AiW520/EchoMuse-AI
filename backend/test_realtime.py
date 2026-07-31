@@ -1,14 +1,15 @@
 """测试豆包端到端实时语音大模型连接"""
 import asyncio
+import os
 import websockets
 import struct
 import json
 
 # 测试配置
-APP_ID = "2586586779"
-ACCESS_KEY = "-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL"
+APP_ID = os.getenv("DOUBAO_REALTIME_APP_ID", "")
+ACCESS_KEY = os.getenv("DOUBAO_REALTIME_ACCESS_KEY", "")
 RESOURCE_ID = "volc.speech.dialog"
-APP_KEY = "PlgvMymc7f3tQnJ6"
+APP_KEY = os.getenv("DOUBAO_REALTIME_APP_KEY", "")
 WS_URL = "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
 
 async def test_connection():

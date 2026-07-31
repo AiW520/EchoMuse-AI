@@ -1,15 +1,16 @@
 """测试豆包实时语音 API 连接。"""
 import asyncio
+import os
 import websockets
 import json
 import struct
 import uuid
 
-DOUBAO_APP_ID = "2586586779"
-DOUBAO_ACCESS_KEY = "-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL"
-DOUBAO_SECRET_KEY = "qoj4DWBdfyPzAsnWn6HM3QV5h8fd52Q7"
+DOUBAO_APP_ID = os.getenv("DOUBAO_REALTIME_APP_ID", "")
+DOUBAO_ACCESS_KEY = os.getenv("DOUBAO_REALTIME_ACCESS_KEY", "")
+DOUBAO_SECRET_KEY = os.getenv("DOUBAO_REALTIME_APP_KEY", "")
 DOUBAO_RESOURCE_ID = "volc.speech.dialog"
-DOUBAO_APP_KEY = "PlgvMymc7f3tQnJ6"  # 固定值
+DOUBAO_APP_KEY = os.getenv("DOUBAO_REALTIME_APP_KEY", "")
 DOUBAO_WS_URL = "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
 
 def encode_v1_protocol(event_id, payload, session_id=None, connect_id=None):

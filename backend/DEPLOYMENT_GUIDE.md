@@ -86,7 +86,7 @@ DOUBAO_ASR_API_KEY=your-api-key
 DOUBAO_ASR_RESOURCE_ID=volc.seedasr.auc
 
 # 豆包端到端实时语音大模型 (NOVA)
-VOLC_APP_ID=8774301499
+VOLC_APP_ID=your-volc-app-id
 VOLC_API_KEY=your-access-token
 DOUBAO_REALTIME_RESOURCE_ID=volc.speech.dialog
 DOUBAO_REALTIME_APP_KEY=your-app-key
@@ -312,7 +312,7 @@ DOUBAO_ASR_APP_ID=your-app-id
 DOUBAO_ASR_API_KEY=your-api-key
 
 # 豆包端到端实时语音
-VOLC_APP_ID=8774301499
+VOLC_APP_ID=your-volc-app-id
 VOLC_API_KEY=your-access-token
 
 # DeepSeek

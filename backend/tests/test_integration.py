@@ -25,9 +25,9 @@ def test_config_load():
     try:
         from app.core.config import settings
         
-        assert settings.VOLC_APP_ID == "2586586779", "VOLC_APP_ID 配置不正确"
-        assert settings.DOUBAO_API_KEY == "-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL", "DOUBAO_API_KEY 配置不正确"
-        assert settings.DOUBAO_ASR_API_KEY == "-OEk039_Qj7ybdvwFqKPfjKc7y4TF4DL", "DOUBAO_ASR_API_KEY 配置不正确"
+        assert isinstance(settings.VOLC_APP_ID, str), "VOLC_APP_ID 配置类型不正确"
+        assert isinstance(settings.DOUBAO_API_KEY, str), "DOUBAO_API_KEY 配置类型不正确"
+        assert isinstance(settings.DOUBAO_ASR_API_KEY, str), "DOUBAO_ASR_API_KEY 配置类型不正确"
         assert settings.DOUBAO_ASR_RESOURCE_ID == "volc.seedasr.sauc.duration", "DOUBAO_ASR_RESOURCE_ID 配置不正确"
         
         logger.info("✓ 配置加载成功")

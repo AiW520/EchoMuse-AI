@@ -171,7 +171,7 @@ LLM_API_KEY=your-api-key
 LLM_MODEL=deepseek-chat
 
 # 豆包实时语音
-VOLC_APP_ID=8774301499
+VOLC_APP_ID=your-volc-app-id
 VOLC_API_KEY=your-api-key
 DOUBAO_REALTIME_RESOURCE_ID=volc.speech.dialog
 ```

@@ -5,10 +5,20 @@ dist/
 __pycache__/
 *.pyc
 .env
+backend/.env
 echomuse.db
 uploads/
+backend/uploads/
+backend/static/tts/
+# Local runtime audio. Existing tracked samples are intentionally untouched.
+backend/*.wav
+backend/*.webm
+backend/*.mp3
+backend/*.ogg
+backend/*.pcm
 unpackage/
 logs/
+*.log
 .DS_Store
 .idea/
 .vscode/

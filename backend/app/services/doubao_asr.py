@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 DOUBAO_ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel"
 DOUBAO_ASR_RESOURCE_ID = "volc.seedasr.sauc.duration"  # 小时版
-DOUBAO_ASR_APP_KEY = "PlgvMymc7f3tQnJ6"  # 固定值
+DOUBAO_ASR_APP_KEY = settings.DOUBAO_ASR_APP_KEY
 
 
 class ASRSessionState(Enum):
